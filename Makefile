@@ -29,7 +29,7 @@ QNX_SRCS = src/rht_main.c src/rht_resmgr.c
 PORT_SRCS = src/rht_units.c src/rht_hal.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
-SIM_SRCS = sim/sht4x_sim.c
+SIM_SRCS = sim/sht4x_sim.c sim/sht4x_script.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
