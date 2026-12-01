@@ -1,8 +1,8 @@
 # SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
 # SPDX-License-Identifier: Apache-2.0
 #
-# Host unit tests for the portable driver code. Needs a C99 compiler and
-# GNU make, no QNX SDP.
+# Host unit tests for the portable driver code and the simulated SHT4x.
+# Needs a C99 compiler and GNU make, no QNX SDP.
 #
 #   make check
 #   make check CC=gcc CFLAGS="-Wall -Wextra -Werror -fsanitize=address,undefined -g"
@@ -11,17 +11,19 @@ CC	?= cc
 CFLAGS	?= -Wall -Wextra -Werror -g
 # Kept out of CFLAGS so a CFLAGS given on the command line cannot drop it.
 STD	= -std=c99 -pedantic
-CPPFLAGS += -I../include -I../src -I../sensirion
+CPPFLAGS += -I../include -I../src -I../sensirion -I../sim
 
 BUILD	= ../build/host
-TESTS	= test_units test_hal
+TESTS	= test_units test_hal test_sim
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
 SRCS_test_units = ../src/rht_units.c
 SRCS_test_hal = ../src/rht_hal.c ../src/rht_units.c
-# Prebuilt objects each test program links: Sensirion's driver.
+# Prebuilt objects each test program links: Sensirion's driver, the
+# simulated SHT4x.
 OBJS_test_hal = $(SN_OBJS)
+OBJS_test_sim = $(BUILD)/sim/sht4x_sim.o
 
 # Sensirion's driver, imported unchanged, built once with the same flags
 # as the tests.
@@ -30,8 +32,12 @@ SN_SRCS	= ../sensirion/sht4x_i2c.c ../sensirion/sensirion_common.c \
 SN_OBJS	= $(SN_SRCS:../sensirion/%.c=$(BUILD)/sensirion/%.o)
 SN_HDRS	= $(wildcard ../sensirion/*.h)
 
+# The simulated SHT4x, built with its own directory as the only include
+# path, so that it cannot use a driver or Sensirion header.
+SIM_HDRS = $(wildcard ../sim/*.h)
+
 HARNESS	= t.c t.h
-HDRS	= $(wildcard ../include/*.h ../src/*.h) $(SN_HDRS)
+HDRS	= $(wildcard ../include/*.h ../src/*.h) $(SN_HDRS) $(SIM_HDRS)
 
 .PHONY: all check clean FORCE
 .DELETE_ON_ERROR:
@@ -63,7 +69,10 @@ $(SN_OBJS): $(BUILD)/sensirion/%.o: ../sensirion/%.c $(SN_HDRS) \
     $(BUILD)/flags | $(BUILD)/sensirion
 	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
 
-$(BUILD) $(BUILD)/sensirion:
+$(BUILD)/sim/%.o: ../sim/%.c $(SIM_HDRS) $(BUILD)/flags | $(BUILD)/sim
+	$(CC) $(STD) -I../sim $(CFLAGS) -c -o $@ $<
+
+$(BUILD) $(BUILD)/sensirion $(BUILD)/sim:
 	mkdir -p $@
 
 clean:

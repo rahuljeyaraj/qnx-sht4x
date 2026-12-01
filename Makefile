@@ -23,10 +23,13 @@ USEMSG	= usemsg
 #   QNX   start-up, resource manager; QNX OS headers
 #   PORT  portable C99; only standard C headers, also built by the host
 #         tests. Sensirion's driver in sensirion/ is portable too.
+# The simulated SHT4x in sim/ is portable as well. Its only include
+# directory is sim/, so that it cannot use a driver or Sensirion header.
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c
 PORT_SRCS = src/rht_units.c src/rht_hal.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
+SIM_SRCS = sim/sht4x_sim.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
@@ -40,7 +43,8 @@ LDLIBS	= -lslog2
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
 SN_OBJS	= $(SN_SRCS:sensirion/%.c=$(OUT)/%.o)
-OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(SN_OBJS)
+SIM_OBJS = $(SIM_SRCS:sim/%.c=$(OUT)/%.o)
+OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(SN_OBJS) $(SIM_OBJS)
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help
@@ -70,6 +74,9 @@ $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 
 $(SN_OBJS): $(OUT)/%.o: sensirion/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
+
+$(SIM_OBJS): $(OUT)/%.o: sim/%.c | $(OUT)
+	$(QCC) -O2 -g -Isim $(DEPFLAGS) $(PORT_CFLAGS) -c -o $@ $<
 
 $(OUT):
 	mkdir -p $@
