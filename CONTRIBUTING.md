@@ -70,7 +70,10 @@ The points that matter most:
   test harness with `t_`; everything else is `static`. Macros and enum
   values are `UPPER_CASE`.
 - Sensor commands, data sizes and wait times are named constants with a
-  datasheet reference. No magic numbers in code.
+  datasheet reference. No magic numbers in code. The simulated sensor
+  in `sim/` names its own constants from the datasheet and includes no
+  driver or Sensirion header, so that it cannot share a misreading with
+  the driver.
 - Functions return `0` or a positive `errno` value.
 - Error paths use `goto` to labels named for what they undo, such as
   `out_close_i2c`.
