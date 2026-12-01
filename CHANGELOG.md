@@ -32,6 +32,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   serial number. Failure log lines are limited per kind.
 - `config/plms.conf.example`, a `plms` component that starts the
   driver again whenever it ends.
-- `docs/architecture.md` and `docs/testing.md`.
+- `docs/architecture.md`, `docs/testing.md` and
+  `docs/hardware-setup.md`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-sht4x/commits/main

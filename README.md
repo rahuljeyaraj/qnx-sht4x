@@ -28,8 +28,10 @@ the source layout will change without notice until the first release.
 | Sensor | Sensirion SHT4x on I2C, address 0x44 |
 | Sensor board | Adafruit 4885 (SHT40 breakout with STEMMA QT) |
 
-Nothing in this table is tested yet. The table will list the SDP version
-and BSP build each release was tested with.
+Tested with: QNX SDP 8.0 and the QNX SDP 8.0 Quick Start Target Image
+for the Raspberry Pi 4, on a Raspberry Pi 4 Model B, with an SHT40 on
+the Adafruit 4885 board and with the simulated sensor. Wiring:
+[docs/hardware-setup.md](docs/hardware-setup.md).
 
 ## Building
 

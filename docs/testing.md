@@ -93,7 +93,8 @@ run `rht-cat -s` again.
 
 ## The sensor
 
-These checks need the SHT40 board on I2C1, at address 0x44.
+These checks need the SHT40 board on I2C1, at address 0x44, wired as
+in [hardware-setup.md](hardware-setup.md).
 
 ### The sensor, with rht-check
 
@@ -118,6 +119,31 @@ Start the driver without `-b` and `-c`.
 The heater checks heat the sensor. Leave at least 10 s between them,
 and do not run them while the air is above 65 °C ([usage.md](usage.md#the-heater)).
 
+### Long run, precisions and periods
+
+Start the driver as above, with the options the table gives, and stop
+it after each check.
+
+| Check | Pass |
+|---|---|
+| default options, `rht-cat` reading for 30 minutes | summary: seq gaps 0, LOST 0; `rht-cat -s`: state `RUN`, `i2c_errors 0`, `crc_errors 0`, `recoveries 0`; the values stay near room temperature and humidity and change only slowly |
+| `-p medium`, `-p low`, each with `rht-cat -n 10` | `rht-cat -i` and the start line show the precision; one record per second; summary: seq gaps 0, LOST 0; `i2c_errors 0`, `crc_errors 0` |
+| `-r 100` with `rht-cat -n 50`, `-r 60000` with `rht-cat -n 3` | one record per period; summary: seq gaps 0, LOST 0; `i2c_errors 0`, `crc_errors 0` |
+
+### The heater at each power
+
+Start the driver with `-r 100`, so that the records after each pulse
+show how the sensor cools, and keep an `rht-cat` reading. Run the
+pulses as root in this order:
+
+| Check | Pass |
+|---|---|
+| `rht-cat -H 20,100`, then at once again | the first prints a `HEATED` record warmer than the records before; the second gets `HEATER: Resource temporarily unavailable` |
+| 15 s later, `rht-cat -H 110,100` | a `HEATED` record warmer than the 20 mW one |
+| 15 s later, `rht-cat -H 200,100` | a `HEATED` record warmer again, and far below the sensor's limit of 125 °C (SHT4x datasheet, section 4.9) |
+| 11 s later, `rht-cat -H 20,1000` | a `HEATED` record warmer than the records before |
+| the reader, after all of them | after each pulse, the records of the next 10 s (30 s after the 1000 ms pulse) are `HEATED`; the temperature falls back within seconds; the humidity reads below the air's for about 10 s and comes back; the later records are not flagged and show the air again; summary: seq gaps 0, LOST 0; `rht-cat -s`: `heater_pulses 4`, `read_retries 0`, `i2c_errors 0` |
+
 ### Stopped, killed, and run under plms
 
 | Check | Pass |
@@ -135,3 +161,9 @@ and do not run them while the air is above 65 °C ([usage.md](usage.md#the-heate
 - Pulling the sensor board's power while the driver runs, and putting
   it back. Expected: `RECOVERY`, then `RUN` with `RESTART` on the next
   record, and no restart of the driver.
+- Breathing on the sensor for 5 s while `rht-cat` reads. Expected: the
+  humidity rises within a few records, then falls back.
+- The driver and another device's driver on I2C1 at the same time, for
+  example an ASM330LHH IMU driver, each read by its own client, also
+  with a 200 mW heater pulse. Expected: both run with 0 I2C errors and
+  no lost records.
