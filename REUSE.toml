@@ -11,3 +11,12 @@ path = ["NOTICE", ".github/pull_request_template.md"]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 Rahul Jeyaraj"
 SPDX-License-Identifier = "Apache-2.0"
+
+# Sensirion's SHT4x driver, imported unchanged from Sensirion's
+# embedded-i2c-sht4x repository. The files keep Sensirion's own header,
+# which has no SPDX lines.
+[[annotations]]
+path = "sensirion/**"
+precedence = "override"
+SPDX-FileCopyrightText = "2018-2024 Sensirion AG"
+SPDX-License-Identifier = "BSD-3-Clause"
