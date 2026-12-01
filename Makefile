@@ -30,7 +30,7 @@ USEMSG	= usemsg
 # directory is sim/, so that it cannot use a driver or Sensirion header.
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c src/rht_qnx.c
 PORT_SRCS = src/rht_units.c src/rht_hal.c src/rht_core.c src/rht_ring.c \
-    src/rht_state.c
+    src/rht_state.c src/rht_opts.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
 SIM_SRCS = sim/sht4x_sim.c sim/sht4x_script.c
