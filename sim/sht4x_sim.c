@@ -56,12 +56,38 @@
 #define HEAT_MAX_MC 65000
 
 /*
- * Heater model (our choice): 0.25 m-degC per mW and ms while on, that is
- * 1 u-degC per mW and 4000 ns; cooling 10 m-degC per ms, that is
- * 1 u-degC per 100 ns.
+ * Heater model (our choice, fitted to heater pulses on one SHT40 in air
+ * at about 28 degC and 75 %RH). The warming is the sum of four parts.
+ * While the heater is on, each part moves towards the heater's power
+ * along an exponential with the part's time constant; afterwards it
+ * decays to zero along the same exponential. The temperature reading
+ * rises by each part's gain times the part. The humidity reading
+ * changes by each part's factor times the part, relative to the air's
+ * humidity: up while the heater is on, then below the air's for
+ * seconds, then back. The power each command heats with in the model is
+ * fitted too, since the readings rose less than in proportion to the
+ * datasheet's powers. The slowest time constant was chosen so that the
+ * humidity reading 10 s after a 200 mW pulse of 0.1 s matches the
+ * sensor's.
+ *
+ * Each part's exponential is kept as what is left of it after
+ * HEAT_STEP_NS, in units of 2^-30.
  */
-#define HEAT_NS_PER_UC_MW 4000
-#define COOL_NS_PER_UC	  100
+#define HEAT_STEP_NS 100000
+#define Q30	     (1LL << 30)
+#define UW_PER_MW    1000
+#define PPM	     1000000
+
+static const struct heat_part {
+	int64_t keep_q30;   /* exp(-HEAT_STEP_NS / time constant) */
+	int32_t uc_per_mw;  /* temperature, u-degC per mW */
+	int32_t ppm_per_mw; /* humidity, ppm of the air's per mW */
+} heat_parts[SIM_HEAT_PARTS] = {
+	{ 1070168643, 78035, 47 },	/* 30 ms */
+	{ 1073312413, 143445, 450 },	/* 250 ms */
+	{ 1073562882, 86148, 3807 },	/* 600 ms */
+	{ 1073721940, 132176, -27705 }, /* 5.4 s */
+};
 
 /* Conversion (4.6): T = -45 + 175 S / 65535, RH = -6 + 125 S / 65535. */
 #define TICKS_MAX      65535
@@ -80,15 +106,16 @@
 #define CRC_INIT 0xff
 #define CRC_BAD	 0xff /* XORed into a CRC byte to spoil it */
 
+/* Heater commands, with the power the model heats with for each. */
 static const struct heat_cmd {
 	uint8_t cmd;
-	uint32_t mw;
+	uint32_t model_mw;
 	bool long_pulse; /* 1 s, else 0.1 s */
 } heat_cmds[] = {
-	{ SIM_CMD_HEAT_200MW_1S, 200, true },
-	{ SIM_CMD_HEAT_200MW_100MS, 200, false },
-	{ SIM_CMD_HEAT_110MW_1S, 110, true },
-	{ SIM_CMD_HEAT_110MW_100MS, 110, false },
+	{ SIM_CMD_HEAT_200MW_1S, 180, true },
+	{ SIM_CMD_HEAT_200MW_100MS, 180, false },
+	{ SIM_CMD_HEAT_110MW_1S, 105, true },
+	{ SIM_CMD_HEAT_110MW_100MS, 105, false },
 	{ SIM_CMD_HEAT_20MW_1S, 20, true },
 	{ SIM_CMD_HEAT_20MW_100MS, 20, false },
 };
@@ -137,22 +164,69 @@ booting(const struct sht4x_sim *s)
 	return (s->now_ns < s->boot_until_ns);
 }
 
-/* Warming of the sensor above the air at time t (t >= heat_start_ns). */
+/* What is left of a heater part's exponential after dt_ns, times 2^30. */
+static int64_t
+keep(const struct heat_part *hp, uint64_t dt_ns)
+{
+	uint64_t n;
+	int64_t f, r;
+
+	r = Q30;
+	f = hp->keep_q30;
+	for (n = dt_ns / HEAT_STEP_NS; n != 0; n >>= 1) {
+		if ((n & 1) != 0)
+			r = r * f / Q30;
+		f = f * f / Q30;
+	}
+	/* Within the last step the exponential is close to a line. */
+	return (r *
+	    (Q30 -
+		(Q30 - hp->keep_q30) * (int64_t)(dt_ns % HEAT_STEP_NS) /
+		    HEAT_STEP_NS) /
+	    Q30);
+}
+
+/* Heater part i at time t (t >= heat_start_ns), in uW. */
+static int64_t
+part_at(const struct sht4x_sim *s, int i, uint64_t t)
+{
+	const struct heat_part *hp = &heat_parts[i];
+	uint64_t on_end;
+	int64_t target, x;
+
+	on_end = t < s->heat_end_ns ? t : s->heat_end_ns;
+	target = (int64_t)s->heat_mw * UW_PER_MW;
+	x = target +
+	    (s->heat_part0_uw[i] - target) *
+		keep(hp, on_end - s->heat_start_ns) / Q30;
+	if (t > s->heat_end_ns)
+		x = x * keep(hp, t - s->heat_end_ns) / Q30;
+	return (x);
+}
+
+/* Warming of the sensor above the air at time t, in u-degC. */
 static int64_t
 rise_at(const struct sht4x_sim *s, uint64_t t)
 {
-	uint64_t on_end;
 	int64_t r;
+	int i;
 
-	on_end = t < s->heat_end_ns ? t : s->heat_end_ns;
-	r = s->heat_rise0_uc +
-	    (int64_t)((uint64_t)s->heat_mw * (on_end - s->heat_start_ns) /
-		HEAT_NS_PER_UC_MW);
-	if (t > s->heat_end_ns) {
-		r -= (int64_t)((t - s->heat_end_ns) / COOL_NS_PER_UC);
-		if (r < 0)
-			r = 0;
-	}
+	r = 0;
+	for (i = 0; i < SIM_HEAT_PARTS; i++)
+		r += heat_parts[i].uc_per_mw * part_at(s, i, t) / UW_PER_MW;
+	return (r);
+}
+
+/* Change of the humidity reading at time t, in ppm of the air's. */
+static int64_t
+rh_ppm_at(const struct sht4x_sim *s, uint64_t t)
+{
+	int64_t r;
+	int i;
+
+	r = 0;
+	for (i = 0; i < SIM_HEAT_PARTS; i++)
+		r += heat_parts[i].ppm_per_mw * part_at(s, i, t) / UW_PER_MW;
 	return (r);
 }
 
@@ -206,7 +280,7 @@ put_word(uint8_t *p, uint16_t w)
 static void
 answer_measure(struct sht4x_sim *s)
 {
-	int64_t t_uc;
+	int64_t rh_upct, t_uc;
 	int32_t amp, t, rh;
 
 	switch (s->job_cmd) {
@@ -221,10 +295,10 @@ answer_measure(struct sht4x_sim *s)
 		break;
 	}
 	t_uc = (int64_t)s->env_mc * 1000 + rise_at(s, s->meas_at_ns);
+	rh_upct = (int64_t)s->env_mpct * 1000 +
+	    (int64_t)s->env_mpct * rh_ppm_at(s, s->meas_at_ns) / (PPM / 1000);
 	t = to_ticks(t_uc + T_OFFSET_UC, T_SPAN_UC) + noise(s, amp);
-	rh = to_ticks((int64_t)s->env_mpct * 1000 + RH_OFFSET_UPCT,
-		 RH_SPAN_UPCT) +
-	    noise(s, amp);
+	rh = to_ticks(rh_upct + RH_OFFSET_UPCT, RH_SPAN_UPCT) + noise(s, amp);
 	put_word(&s->answer[0], clamp_ticks(t));
 	put_word(&s->answer[3], clamp_ticks(rh));
 }
@@ -352,6 +426,7 @@ start_heater(struct sht4x_sim *s, const struct heat_cmd *h)
 	struct sim_pulse *p;
 	uint64_t len, on_ns, window_ns;
 	int32_t mc;
+	int i;
 
 	mc = sim_sensor_mc(s);
 	if (mc > HEAT_MAX_MC)
@@ -370,9 +445,10 @@ start_heater(struct sht4x_sim *s, const struct heat_cmd *h)
 	p->end_ns = s->now_ns + len;
 	s->pulse_next = (s->pulse_next + 1) % SIM_HEAT_HISTORY;
 
-	s->heat_rise0_uc = rise_at(s, s->now_ns);
+	for (i = 0; i < SIM_HEAT_PARTS; i++)
+		s->heat_part0_uw[i] = part_at(s, i, s->now_ns);
 	s->heat_start_ns = s->now_ns;
-	s->heat_mw = h->mw;
+	s->heat_mw = h->model_mw;
 	s->heat_end_ns = s->now_ns + len;
 	/* At the end of the pulse it measures, still warm (4.9). */
 	s->meas_at_ns = s->heat_end_ns;
@@ -669,7 +745,7 @@ sim_fault_swap(struct sht4x_sim *s, uint32_t serial)
 	stop_job(s);
 	s->serial = serial;
 	s->heat_mw = 0;
-	s->heat_rise0_uc = 0;
+	memset(s->heat_part0_uw, 0, sizeof(s->heat_part0_uw));
 	s->heat_start_ns = s->now_ns;
 	s->heat_end_ns = s->now_ns;
 	memset(s->pulse, 0, sizeof(s->pulse));

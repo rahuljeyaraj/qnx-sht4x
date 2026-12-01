@@ -593,14 +593,24 @@ test_heater_warm_records(void)
 static void
 test_heater_read_retry(void)
 {
-	static const uint32_t ms[] = { 1000, 100 };
+	static const struct {
+		uint32_t ms;
+		int32_t mc, mpct;
+	} v[] = {
+		/*
+		 * The simulator's heater model for 20 mW on for 1.1 times
+		 * the nominal time, in its default air.
+		 */
+		{ 1000, 31329, 48584 },
+		{ 100, 27884, 50285 },
+	};
 	struct rht_record rec;
 	size_t i;
 
-	for (i = 0; i < T_NCASES(ms); i++) {
+	for (i = 0; i < T_NCASES(v); i++) {
 		setup_started();
 		sim_set_timing(&b.sim, SIM_TIMING_MAX);
-		T_EQ_U32(rht_core_heater(&core, 20, ms[i], &rec), 0);
+		T_EQ_U32(rht_core_heater(&core, 20, v[i].ms, &rec), 0);
 		T_EQ_U32(b.n, 4);
 		check_read(1, EIO);
 		check_read(2, EIO);
@@ -608,13 +618,7 @@ test_heater_read_retry(void)
 		T_EQ_U32(core.stats.read_retries, 2);
 		T_EQ_U32(core.stats.i2c_errors, 0);
 		T_EQ_U32(rec.flags, RHT_REC_HEATED);
-		/*
-		 * The simulator warms 0.25 m-degC per mW and ms, here for
-		 * 1.1 times the nominal time.
-		 */
-		check_air(&rec,
-		    SIM_ENV_MC_DEFAULT + (int32_t)(20 * ms[i] * 11 / 40),
-		    SIM_ENV_MPCT_DEFAULT);
+		check_near(&rec, v[i].mc, v[i].mpct, 1);
 		no_rule_broken();
 	}
 
@@ -811,6 +815,8 @@ test_guard_heated_temp(void)
 	b.n = 0;
 	T_EQ_U32(rht_core_heater(&core, 20, 100, &rec), ERANGE);
 	T_EQ_U32(b.n, 0);
+	/* Long enough for the last of the warmth to fade. */
+	advance_ms(90000);
 	T_EQ_U32(rht_core_measure(&core, &rec), 0);
 	check_air(&rec, SIM_ENV_MC_DEFAULT, SIM_ENV_MPCT_DEFAULT);
 	T_EQ_U32(rht_core_heater(&core, 20, 100, &rec), 0);

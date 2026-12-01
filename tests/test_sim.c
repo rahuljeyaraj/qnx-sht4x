@@ -460,12 +460,32 @@ test_rule_unknown_command(void)
 	T_EQ_U32(s.commands, 0);
 }
 
-/* Expected ticks for t m-degC, rounded to nearest (inverse of 4.6). */
-static uint16_t
-t_ticks(int64_t mc)
+/*
+ * Within tol of want. The expected values of the heater model below were
+ * computed apart from the simulator, with floating-point exponentials.
+ */
+static bool
+near(int64_t got, int64_t want, int64_t tol)
 {
-	return ((uint16_t)(((mc + 45000) * 65535 + 87500) / 175000));
+	if (got >= want - tol && got <= want + tol)
+		return (true);
+	t_diag("got %lld, want %lld +- %lld", (long long)got, (long long)want,
+	    (long long)tol);
+	return (false);
 }
+
+/* The answer in b, in ticks, within 1 tick of t and rh. */
+static void
+check_ticks(const uint8_t *b, int32_t t, int32_t rh)
+{
+	T_ASSERT(near(word(&b[0]), t, 1));
+	T_ASSERT(near(word(&b[3]), rh, 1));
+	T_ASSERT(crcs_ok(b));
+}
+
+/* Ticks of the air the heater tests run in: 25 degC and 50 %RH (4.6). */
+#define AIR_T_TICKS  26214
+#define AIR_RH_TICKS 29360
 
 static void
 test_heater_warms(void)
@@ -474,30 +494,107 @@ test_heater_warms(void)
 	uint8_t b[SIM_ANSWER_LEN];
 
 	sim_init(&s);
-	sim_set_env(&s, 25000, 44000);
-	/* 20 mW for 0.1 s: 0.5 degC warmer in this model. */
-	check_time(&s, SIM_CMD_HEAT_20MW_100MS, 100000 + HIGH_TYP_US, b);
-	T_EQ_U32(word(&b[0]), t_ticks(25500));
-	T_EQ_U32(word(&b[3]), 0x6666);
-	T_ASSERT(crcs_ok(b));
-	sim_advance_us(&s, 20000000);
-	T_EQ_I64(sim_sensor_mc(&s), 25000);
-
-	/* 200 mW for 1 s: 50 degC warmer, then 10 degC cooler a second. */
-	check_time(&s, SIM_CMD_HEAT_200MW_1S, 1000000 + HIGH_TYP_US, b);
-	T_EQ_U32(word(&b[0]), t_ticks(75000));
-	sim_advance_us(&s, 1000000 - HIGH_TYP_US);
-	T_EQ_I64(sim_sensor_mc(&s), 65000);
+	sim_set_env(&s, 25000, 50000);
 	check_time(&s, SIM_CMD_MEASURE_HIGH, HIGH_TYP_US, b);
-	T_EQ_U32(word(&b[0]), t_ticks(65000));
-	sim_advance_us(&s, 5000000);
+	check_ticks(b, AIR_T_TICKS, AIR_RH_TICKS);
+
+	/* 20 mW for 0.1 s: 2.764 degC warmer, humidity 0.27 %RH up. */
+	check_time(&s, SIM_CMD_HEAT_20MW_100MS, 100000 + HIGH_TYP_US, b);
+	check_ticks(b, 27249, 29501);
+	sim_advance_us(&s, 60000000);
+	T_EQ_I64(sim_sensor_mc(&s), 25000);
+	check_time(&s, SIM_CMD_MEASURE_HIGH, HIGH_TYP_US, b);
+	check_ticks(b, AIR_T_TICKS, AIR_RH_TICKS);
+
+	/*
+	 * 200 mW for 1 s (180 mW in the model): 55.993 degC warmer, humidity
+	 * 9.96 %RH down. A second later: 6.182 degC warmer, and the humidity
+	 * 29.70 %RH down, lower than at the end of the pulse.
+	 */
+	check_time(&s, SIM_CMD_HEAT_200MW_1S, 1000000 + HIGH_TYP_US, b);
+	check_ticks(b, 47183, 24137);
+	sim_advance_us(&s, 1000000 - HIGH_TYP_US);
+	T_ASSERT(near(sim_sensor_mc(&s), 31182, 2));
+	check_time(&s, SIM_CMD_MEASURE_HIGH, HIGH_TYP_US, b);
+	check_ticks(b, 28529, 13786);
+	sim_advance_us(&s, 60000000);
 	T_EQ_I64(sim_sensor_mc(&s), 25000);
 
-	/* With the maximum pulse, 1.1 s at 110 mW: 30.25 degC warmer. */
-	sim_advance_us(&s, 20000000);
+	/* The maximum pulse, 1.1 s at 110 mW: 33.228 degC warmer. */
 	sim_set_timing(&s, SIM_TIMING_MAX);
 	check_time(&s, SIM_CMD_HEAT_110MW_1S, 1100000 + HIGH_MAX_US, b);
-	T_EQ_U32(word(&b[0]), t_ticks(55250));
+	check_ticks(b, 38657, 25462);
+	T_EQ_U32(s.rule_violations, 0);
+}
+
+/* Rise of the reading in b above air at 28 degC and 75 %RH (4.6). */
+static void
+rise_28_75(const uint8_t *b, int32_t *mc, int32_t *mpct)
+{
+	*mc = (int32_t)(-45000 + 175000LL * word(&b[0]) / 65535) - 28000;
+	*mpct = (int32_t)(-6000 + 125000LL * word(&b[3]) / 65535) - 75000;
+}
+
+/*
+ * The heater model against heater pulses read on one SHT40 in air at
+ * about 28 degC and 75 %RH, each from the sensor at rest: the rise of
+ * the pulse's reading above the readings before it, within 10 % for the
+ * temperature and 0.5 %RH for the humidity. The 1 s pulse is one from
+ * another run: in the run the model was fitted to, it started while the
+ * humidity reading was still low from the 200 mW pulse. Then the tail:
+ * the readings 3 s and 10 s after the 200 mW pulse, within 0.05 degC
+ * and 0.3 %RH.
+ */
+static void
+test_heater_fit(void)
+{
+	static const struct {
+		uint8_t cmd;
+		uint32_t us;
+		int32_t mc, mpct; /* rise seen on the sensor */
+	} v[] = {
+		{ SIM_CMD_HEAT_20MW_100MS, 100000, 2928, 507 },
+		{ SIM_CMD_HEAT_110MW_100MS, 100000, 14669, 2290 },
+		{ SIM_CMD_HEAT_20MW_1S, 1000000, 6262, -1317 },
+		{ SIM_CMD_HEAT_200MW_100MS, 100000, 24760, 3505 },
+	};
+	static const struct {
+		uint32_t after_ms;
+		int32_t mc, mpct; /* seen on the sensor after 200 mW */
+	} tail[] = {
+		{ 3000, 270, -4060 },
+		{ 10000, 70, -1056 },
+	};
+	struct sht4x_sim s;
+	uint8_t b[SIM_ANSWER_LEN];
+	uint64_t end_ns;
+	int32_t mc, mpct;
+	size_t i;
+
+	sim_init(&s);
+	sim_set_env(&s, 28000, 75000);
+	for (i = 0; i < sizeof(v) / sizeof(v[0]); i++) {
+		if (i > 0)
+			sim_advance_us(&s, 60000000);
+		check_time(&s, v[i].cmd, v[i].us + HIGH_TYP_US, b);
+		rise_28_75(b, &mc, &mpct);
+		if (!T_ASSERT(near(mc, v[i].mc, v[i].mc / 10)) ||
+		    !T_ASSERT(near(mpct, v[i].mpct, 500)))
+			t_diag("command 0x%02x", v[i].cmd);
+	}
+	/* The 200 mW pulse was the last; it measured at its end. */
+	end_ns = sim_now_ns(&s) - HIGH_TYP_US * US_NS;
+	for (i = 0; i < sizeof(tail) / sizeof(tail[0]); i++) {
+		sim_advance_us(&s,
+		    (end_ns + tail[i].after_ms * 1000000ULL - sim_now_ns(&s)) /
+			US_NS);
+		check_time(&s, SIM_CMD_MEASURE_HIGH, HIGH_TYP_US, b);
+		rise_28_75(b, &mc, &mpct);
+		if (!T_ASSERT(near(mc, tail[i].mc, 50)) ||
+		    !T_ASSERT(near(mpct, tail[i].mpct, 300)))
+			t_diag("%lu ms after the pulse",
+			    (unsigned long)tail[i].after_ms);
+	}
 	T_EQ_U32(s.rule_violations, 0);
 }
 
@@ -510,11 +607,12 @@ test_soft_reset_stops_heater(void)
 	sim_init(&s);
 	T_ASSERT(cmd(&s, SIM_CMD_HEAT_200MW_1S) == 0);
 	sim_advance_us(&s, 100000);
-	T_EQ_I64(sim_sensor_mc(&s), 30000);
+	T_ASSERT(near(sim_sensor_mc(&s), 49875, 2));
 	T_EQ_U32(cmd(&s, SIM_CMD_SOFT_RESET), 0);
+	/* The heater is off: the sensor cools as after a 0.1 s pulse. */
 	sim_advance_us(&s, 100000);
-	T_EQ_I64(sim_sensor_mc(&s), 29000);
-	sim_advance_us(&s, 2000000);
+	T_ASSERT(near(sim_sensor_mc(&s), 33633, 2));
+	sim_advance_us(&s, 60000000);
 	T_EQ_I64(sim_sensor_mc(&s), 25000);
 	T_EQ_U32(read6(&s, b), EIO);
 	T_EQ_U32(s.rule_violations, 0);
@@ -811,6 +909,7 @@ main(void)
 		T_CASE(test_rule_write_length),
 		T_CASE(test_rule_unknown_command),
 		T_CASE(test_heater_warms),
+		T_CASE(test_heater_fit),
 		T_CASE(test_soft_reset_stops_heater),
 		T_CASE(test_rule_heater_duty),
 		T_CASE(test_rule_heater_temperature),
