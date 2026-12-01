@@ -23,11 +23,11 @@
 #define TICKS_FULL 65535 /* 2^16 - 1, the divisor of both formulas */
 
 /* Temperature: offset -45 degC, span 175 degC (datasheet section 4.6). */
-#define T_OFFSET_MC -45000
+#define T_OFFSET_MC (-45000)
 #define T_SPAN_MC   175000
 
 /* Humidity: offset -6 %RH, span 125 %RH (datasheet section 4.6). */
-#define RH_OFFSET_MPCT -6000
+#define RH_OFFSET_MPCT (-6000)
 #define RH_SPAN_MPCT   125000
 
 /*
