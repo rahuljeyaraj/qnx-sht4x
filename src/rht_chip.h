@@ -26,7 +26,11 @@
 #include "rht_core.h"
 #include "rht_state.h"
 
-/* Log lines of one kind per second, so a fault cannot flood the log. */
+/*
+ * Log lines of one kind per second, so a fault cannot flood the log. The
+ * kinds are changes of state, bus errors and bad CRCs, each with its own
+ * limit, so that a burst of one kind cannot hide the others.
+ */
 #define RHT_CHIP_LOG_BURST 5
 
 struct rht_chip_hooks {
@@ -55,7 +59,8 @@ struct rht_chip {
 	struct rht_chip_hooks h;
 	const char *where; /* for log lines: "at 0x44 on /dev/i2c1" */
 	struct rht_chip_rate rl_state;
-	struct rht_chip_rate rl_fail;
+	struct rht_chip_rate rl_bus;
+	struct rht_chip_rate rl_crc;
 };
 
 /*

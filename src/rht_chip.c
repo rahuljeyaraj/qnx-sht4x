@@ -93,12 +93,18 @@ log_change(struct rht_chip *chip, enum rht_sm_event ev)
 	}
 }
 
+/* One line for a failed measurement or heater pulse. */
 static void
 log_fail(struct rht_chip *chip, const char *what)
 {
+	struct rht_chip_rate *rl;
 	char reason[96];
 
-	if (!rate_ok(chip, &chip->rl_fail))
+	if (chip->core.err_step == RHT_HAL_STEP_NONE)
+		rl = &chip->rl_crc;
+	else
+		rl = &chip->rl_bus;
+	if (!rate_ok(chip, rl))
 		return;
 	why(chip, reason, sizeof(reason));
 	rht_log(RHT_LOG_WARN, "%s failed: %s", what, reason);
