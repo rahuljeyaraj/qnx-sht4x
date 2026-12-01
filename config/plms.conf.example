@@ -1,0 +1,29 @@
+// SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+// SPDX-License-Identifier: Apache-2.0
+//
+// plms configuration that runs rht-sht4x as a service and starts it
+// again when it ends, up to max_tries times. Check it with
+// "plms -d <this file>"; start it as root with "plms -s rht <this file>".
+//
+// /data/rht is the directory with rht-sht4x. The -U IDs are those of
+// qnxuser and the i2c group on the Raspberry Pi 4 Quick Start Target
+// Image; "id <user>" shows them. docs/usage.md describes each setting.
+
+component "rht" {
+    task "main" {
+        // The driver starts as root, which attaching /dev/rht0 needs,
+        // and switches to the -U user once the path is attached.
+        command = "/data/rht/rht-sht4x"
+        args = "-U 1000:1000,525"
+        // The driver needs the I2C bus.
+        waitfor_pathname("/dev/i2c1", 100, 10000)
+        exec()
+    }
+    task "recovery" {
+        // Start the driver again when it ends, up to max_tries times.
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 500
+    }
+    start_sequence = ["main"]
+}
