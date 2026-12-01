@@ -15,7 +15,7 @@ CPPFLAGS += -I../include -I../src -I../sensirion -I../sim
 
 BUILD	= ../build/host
 TESTS	= test_units test_hal test_sim test_script test_core test_ring \
-    test_state test_opts
+    test_state test_opts test_simdev
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
@@ -26,12 +26,16 @@ SRCS_test_core = ../src/rht_core.c ../src/rht_hal.c ../src/rht_units.c \
 SRCS_test_ring = ../src/rht_ring.c
 SRCS_test_state = ../src/rht_state.c
 SRCS_test_opts = ../src/rht_opts.c
+SRCS_test_simdev = ../src/rht_simdev.c ../src/rht_core.c ../src/rht_hal.c \
+    ../src/rht_units.c
 # Prebuilt objects each test program links: Sensirion's driver, the
 # simulated SHT4x and its script player.
 OBJS_test_hal = $(SN_OBJS)
 OBJS_test_sim = $(BUILD)/sim/sht4x_sim.o
 OBJS_test_script = $(BUILD)/sim/sht4x_script.o $(BUILD)/sim/sht4x_sim.o
 OBJS_test_core = $(SN_OBJS) $(BUILD)/sim/sht4x_sim.o
+OBJS_test_simdev = $(SN_OBJS) $(BUILD)/sim/sht4x_sim.o \
+    $(BUILD)/sim/sht4x_script.o
 
 # Sensirion's driver, imported unchanged, built once with the same flags
 # as the tests.
