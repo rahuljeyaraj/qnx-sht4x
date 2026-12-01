@@ -247,6 +247,22 @@ rht_chip_set_config(struct rht_chip *chip, const struct rht_config *cfg)
 {
 	int err;
 
+	err = rht_core_cfg_check(cfg);
+	if (err != 0)
+		return (err);
+	/*
+	 * The timer first: if it cannot be started for the new period, the
+	 * command fails before anything has changed.
+	 */
+	if (cfg->period_ms != chip->core.cfg.period_ms &&
+	    chip->h.period_start != NULL) {
+		err = chip->h.period_start(chip->h.arg, cfg->period_ms);
+		if (err != 0) {
+			rht_log(RHT_LOG_ERR, "period timer: %s; not changed",
+			    strerror(err));
+			return (err);
+		}
+	}
 	err = rht_core_set_config(&chip->core, cfg);
 	if (err != 0)
 		return (err);

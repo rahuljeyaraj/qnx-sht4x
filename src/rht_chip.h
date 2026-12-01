@@ -45,6 +45,13 @@ struct rht_chip_hooks {
 	 * " (I2C status 0x10)", into buf (len bytes). May be NULL.
 	 */
 	void (*xfer_detail)(void *arg, char *buf, size_t len);
+	/*
+	 * Starts the period timer anew with period_ms, for a configuration
+	 * change with a new period. Returns 0 or an errno; on failure the
+	 * timer must run on as before. May be NULL when the caller times
+	 * the periods itself.
+	 */
+	int (*period_start)(void *arg, uint32_t period_ms);
 };
 
 /* At most RHT_CHIP_LOG_BURST lines per second of one kind. */
@@ -112,8 +119,11 @@ int rht_chip_heater(struct rht_chip *chip, uint32_t power_mw, uint32_t ms,
 
 /*
  * Makes cfg what the driver measures from now on; the next record gets
- * RHT_REC_CONFIG. The caller restarts the period timer. Does no I/O.
- * Returns 0 or EINVAL.
+ * RHT_REC_CONFIG. A new period first starts the period timer anew
+ * through the period_start hook. All or nothing: bad values give EINVAL
+ * and a timer that cannot be started gives its errno, and either way
+ * the configuration stays as it was. Does no I/O on the sensor.
+ * Returns 0 or an errno.
  */
 int rht_chip_set_config(struct rht_chip *chip, const struct rht_config *cfg);
 

@@ -387,25 +387,21 @@ publish(struct rht_drv *d)
 }
 
 /*
- * SET_CONFIG: the core checks the values; a new period restarts the
- * period timer, whose events then fall due from now on. The timer comes
- * first, so that a timer that cannot be made fails the command and
- * leaves the configuration and the period as they were.
+ * The period_start hook of the event handling, for a SET_CONFIG with a
+ * new period: the periods then fall due from now on. Sensor thread.
  */
+static int
+chip_period_start(void *arg, uint32_t period_ms)
+{
+	struct rht_drv *d = arg;
+
+	return (rht_qnx_period_start(d->q, period_ms));
+}
+
+/* SET_CONFIG: all or nothing, as rht_chip_set_config() says. */
 static void
 cmd_set_config(struct rht_drv *d, struct rht_rm_cmd *cmd)
 {
-	cmd->error = rht_core_cfg_check(&cmd->u.cfg);
-	if (cmd->error != 0)
-		return;
-	if (cmd->u.cfg.period_ms != d->chip.core.cfg.period_ms) {
-		cmd->error = rht_qnx_period_start(d->q, cmd->u.cfg.period_ms);
-		if (cmd->error != 0) {
-			rht_log(RHT_LOG_ERR, "period timer: %s; not changed",
-			    strerror(cmd->error));
-			return;
-		}
-	}
 	cmd->error = rht_chip_set_config(&d->chip, &cmd->u.cfg);
 }
 
@@ -657,7 +653,11 @@ main(int argc, char *argv[])
 {
 	struct rht_drv *d = &drv;
 	struct rht_rm_hooks rh = { .arg = d, .cmd = rm_cmd_hook };
-	struct rht_chip_hooks ch = { .arg = d, .record = chip_record };
+	struct rht_chip_hooks ch = {
+		.arg = d,
+		.record = chip_record,
+		.period_start = chip_period_start,
+	};
 	pthread_t chip_tid, sig_tid;
 	char msg[160];
 	int error;
