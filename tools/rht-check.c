@@ -61,10 +61,9 @@
  * measurement (8.3 ms) and the soft reset (1 ms); 2 ms is past the
  * longest low-precision measurement (1.6 ms). SHT4x datasheet, Table 5.
  */
-#define EARLY_READ_US	1000
-#define LONG_WAIT_US	10000
-#define LOW_WAIT_US	2000
-#define MEAS_LOW_TYP_NS 1300000ULL
+#define EARLY_READ_US 1000
+#define LONG_WAIT_US  10000
+#define LOW_WAIT_US   2000
 
 /* The status the I2C driver reports for a missing acknowledge. */
 #define STATUS_NACK I2C_STATUS_NACK
@@ -577,16 +576,16 @@ reset_idle(struct rht_qnx *q, const struct opts *o)
  * How the sensor answers while it is busy and when it has nothing to
  * send. The datasheet says it does not acknowledge a read while it
  * measures (section 4.1); the rest it leaves open, so those lines are
- * "seen", not checks. One command is sent while the sensor is busy, on
- * purpose, at low precision, and a soft reset follows it.
+ * "seen", not checks. Only reads go to the busy sensor. The driver
+ * never sends a command while the sensor is busy, it waits each one
+ * out, and this check keeps to the same rule.
  */
 static int
 cmd_busy(const struct opts *o, int argc, char **argv)
 {
 	uint8_t b[ANSWER_LEN];
 	struct rht_qnx *q;
-	uint64_t t0, t1;
-	int e1, e2, error;
+	int error;
 
 	(void)argv;
 	if (argc != 0)
@@ -630,23 +629,6 @@ cmd_busy(const struct opts *o, int argc, char **argv)
 	if (!reset_idle(q, o))
 		goto out;
 	(void)seen_read(q, o, "read after a soft reset, no command since");
-
-	/* 4. A command while busy, then a soft reset. */
-	t0 = rht_qnx_bus_ops.now_ns(q);
-	e1 = send_cmd(q, o, CMD_MEASURE_LOW);
-	e2 = send_cmd(q, o, CMD_MEASURE_LOW);
-	t1 = rht_qnx_bus_ops.now_ns(q);
-	check(e1 == 0, "low-precision command: %s", err_str(e1));
-	seen("second low-precision command at once, %s the first could "
-	     "be done: %s (errno %d, I2C status 0x%x)",
-	    t1 - t0 < MEAS_LOW_TYP_NS ? "before" : "maybe after",
-	    e2 == 0 ? "acknowledged" : strerror(e2), e2,
-	    e2 != 0 ? rht_qnx_i2c_status(q) : 0);
-	wait_us(q, LONG_WAIT_US);
-	(void)seen_read(q, o, "read after both");
-	(void)seen_read(q, o, "read again");
-	if (reset_idle(q, o))
-		check(true, "soft reset after the command while busy");
 out:
 	rht_qnx_destroy(q);
 	return (0);
