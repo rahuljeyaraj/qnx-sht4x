@@ -14,7 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- Build system and an empty `/dev/rht0` resource manager.
+- `rht-sht4x`, a resource manager that measures with the SHT4x on a
+  timer and serves the records at `/dev/rht0`: blocking and
+  non-blocking reads, several clients each with its own position,
+  `select()` and `poll()`, and `devctl()` commands for its info,
+  configuration and counters and for a guarded heater pulse.
+- A simulated sensor inside the driver (`-b sim`), with a script and
+  a control file for air changes and faults.
+- `rht-cat`, a client that prints records and runs the commands.
 - `rht-check`, a tool that checks the I2C bus and the sensor through the
   driver's own code.
 
