@@ -27,10 +27,11 @@ USEMSG	= usemsg
 #   PORT  portable C99; only standard C headers, also built by the host
 #         tests. Sensirion's driver in sensirion/ is portable too.
 # The simulated SHT4x in sim/ is portable as well. Its only include
-# directory is sim/, so that it cannot use a driver or Sensirion header.
+# directory is sim/, so that it cannot use a driver or Sensirion header;
+# the driver includes its headers for the simulated backend (-b sim).
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c src/rht_qnx.c
 PORT_SRCS = src/rht_units.c src/rht_hal.c src/rht_core.c src/rht_ring.c \
-    src/rht_state.c src/rht_opts.c
+    src/rht_state.c src/rht_opts.c src/rht_simdev.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
 SIM_SRCS = sim/sht4x_sim.c sim/sht4x_script.c
@@ -38,7 +39,7 @@ SIM_SRCS = sim/sht4x_sim.c sim/sht4x_script.c
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 
-COMMON_CFLAGS = -O2 -g -Iinclude -Isensirion $(DEPFLAGS)
+COMMON_CFLAGS = -O2 -g -Iinclude -Isensirion -Isim $(DEPFLAGS)
 # Header dependencies. qcc ignores a bare -MMD, so pass it to the
 # preprocessor directly, which also needs the object name (-MT).
 DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
