@@ -8,6 +8,6 @@
 #ifndef RHT_VERSION_H
 #define RHT_VERSION_H
 
-#define RHT_VERSION "0.0.0"
+#define RHT_VERSION "0.1.0"
 
 #endif /* RHT_VERSION_H */
