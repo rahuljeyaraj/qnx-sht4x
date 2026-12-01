@@ -441,11 +441,19 @@ test_log_rate(void)
 	T_EQ_U32(log_lines, RHT_CHIP_LOG_BURST);
 	T_ASSERT(strcmp(log_text, "measurement failed: bad CRC") == 0);
 
-	/* A second later, lines get through again. */
+	/* A bus error is another kind: its line gets through. */
+	sim_fault_nack(&sd.sim, 1);
+	rht_chip_period(&chip, host_ns);
+	T_EQ_U32(log_lines, RHT_CHIP_LOG_BURST + 1);
+	T_ASSERT(strstr(log_text, "measurement failed: ") != NULL &&
+	    strstr(log_text, " at the write (detail)") != NULL);
+
+	/* A second later, CRC lines get through again. */
 	host_ns += S_NS;
 	sim_fault_crc(&sd.sim, 2);
 	rht_chip_period(&chip, host_ns);
-	T_EQ_U32(log_lines, RHT_CHIP_LOG_BURST + 1);
+	T_EQ_U32(log_lines, RHT_CHIP_LOG_BURST + 2);
+	T_ASSERT(strcmp(log_text, "measurement failed: bad CRC") == 0);
 }
 
 static void
