@@ -26,7 +26,7 @@ USEMSG	= usemsg
 # The simulated SHT4x in sim/ is portable as well. Its only include
 # directory is sim/, so that it cannot use a driver or Sensirion header.
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c
-PORT_SRCS = src/rht_units.c src/rht_hal.c src/rht_core.c
+PORT_SRCS = src/rht_units.c src/rht_hal.c src/rht_core.c src/rht_ring.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
 SIM_SRCS = sim/sht4x_sim.c sim/sht4x_script.c

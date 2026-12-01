@@ -14,13 +14,14 @@ STD	= -std=c99 -pedantic
 CPPFLAGS += -I../include -I../src -I../sensirion -I../sim
 
 BUILD	= ../build/host
-TESTS	= test_units test_hal test_sim test_script test_core
+TESTS	= test_units test_hal test_sim test_script test_core test_ring
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
 SRCS_test_units = ../src/rht_units.c
 SRCS_test_hal = ../src/rht_hal.c ../src/rht_units.c
 SRCS_test_core = ../src/rht_core.c ../src/rht_hal.c ../src/rht_units.c
+SRCS_test_ring = ../src/rht_ring.c
 # Prebuilt objects each test program links: Sensirion's driver, the
 # simulated SHT4x and its script player.
 OBJS_test_hal = $(SN_OBJS)
