@@ -122,6 +122,14 @@ int rht_qnx_period_start(struct rht_qnx *q, uint32_t period_ms);
 uint64_t rht_qnx_period_due(const struct rht_qnx *q);
 
 /*
+ * After rht_qnx_wait() returned RHT_QNX_EV_PERIOD, returns how many
+ * periods that event stands for: 1 plus the timer's overrun count. The
+ * earlier ones fell due one period apart before the time
+ * rht_qnx_period_due() gives. 0 before the first period event.
+ */
+uint64_t rht_qnx_period_n(const struct rht_qnx *q);
+
+/*
  * Starts a timer that sends RHT_QNX_EV_TICK every period_ms
  * milliseconds. Called once, at start-up.
  */

@@ -86,6 +86,17 @@ void rht_chip_start(struct rht_chip *chip);
  */
 void rht_chip_period(struct rht_chip *chip, uint64_t due_ns);
 
+/*
+ * One period event that stands for n periods: the latest fell due at
+ * due_ns, the n - 1 before it one period apart before that, as when a
+ * timer counts periods it could not deliver as overruns. Each earlier
+ * period that fell inside a heater pulse is skipped and counted, as
+ * rht_chip_period() does. The other earlier ones are neither measured
+ * nor counted: the one measurement of the latest period stands for
+ * them. With n 1 or 0 it is rht_chip_period().
+ */
+void rht_chip_periods(struct rht_chip *chip, uint64_t due_ns, uint64_t n);
+
 /* The 1 s tick: in RECOVERY, the bring-up is tried again. */
 void rht_chip_tick(struct rht_chip *chip);
 

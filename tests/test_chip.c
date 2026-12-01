@@ -7,9 +7,10 @@
  * Tests of the driver's event handling (src/rht_chip.c) on the simulated
  * backend with a host clock of the test's own, records going into a
  * record ring as in the driver: start-up with and without a sensor,
- * periods skipped by their due time during a heater pulse, the heater
- * refused outside RUN and counted by the state machine, its record in
- * the ring, configuration changes and the counters.
+ * periods skipped by their due time during a heater pulse, also when
+ * one event stands for several periods, the heater refused outside RUN
+ * and counted by the state machine, its record in the ring,
+ * configuration changes and the counters.
  *
  * The recovery tests run the driver's events as its sensor thread gets
  * them (periods with their due times, the tick, the simulated sensor's
@@ -455,6 +456,74 @@ test_periods_during_heater(void)
 	T_ASSERT((store[(before + 2) % RING].flags & RHT_REC_HEATED) != 0);
 	T_EQ_U32(sd.sim.rule_violations, 0);
 	T_EQ_U32(sd.sim.nacks, 0);
+}
+
+/*
+ * Starts the sensor at a 100 ms period, measures at 300 and 400 ms with
+ * events that stand for more periods than have passed, runs a 200 mW
+ * 1 s pulse from 450 ms, then hands in one event for n periods, the
+ * latest due at due_ms. Returns the records made by that last event.
+ */
+static unsigned int
+overrun_after_pulse(uint64_t due_ms, uint64_t n)
+{
+	struct rht_record rec;
+	uint64_t t0;
+	unsigned int before;
+
+	setup_period(100);
+	rht_chip_start(&chip);
+	t0 = host_ns;
+
+	/* No pulse yet: one measurement each, nothing skipped. */
+	host_ns = t0 + 300 * MS_NS;
+	before = records;
+	rht_chip_periods(&chip, host_ns, 3);
+	host_ns = t0 + 400 * MS_NS;
+	rht_chip_periods(&chip, host_ns, UINT64_MAX);
+	T_EQ_U32(records, before + 2);
+	T_EQ_U32(chip.core.stats.skipped, 0);
+
+	/* The pulse lasts from 450 ms to 450 ms + 1.1 s + 8.3 ms. */
+	host_ns = t0 + 450 * MS_NS;
+	if (!T_EQ_U32(rht_chip_heater(&chip, 200, 1000, &rec), 0))
+		return (0);
+	T_EQ_U64(chip.core.heat_start_ns, t0 + 450 * MS_NS);
+	T_EQ_U64(chip.core.heat_end_ns, t0 + 1558300 * US_NS);
+
+	host_ns += 300 * MS_NS;
+	before = records;
+	rht_chip_periods(&chip, t0 + due_ms * MS_NS, n);
+	T_EQ_U32(sd.sim.rule_violations, 0);
+	T_EQ_U32(sd.sim.nacks, 0);
+	return (records - before);
+}
+
+/*
+ * The pulse of test_periods_during_heater, with the periods after it
+ * counted by the timer as overruns: one event stands for several
+ * periods. Those inside the pulse are skipped and counted, and one
+ * measurement stands for the rest.
+ */
+static void
+test_periods_overrun(void)
+{
+	/* 500 ms to 1800 ms: 500 to 1500 ms fall inside the pulse. */
+	T_EQ_U32(overrun_after_pulse(1800, 14), 1);
+	T_EQ_U32(chip.core.stats.skipped, 11);
+	T_EQ_U32(newest().flags & RHT_REC_HEATED, RHT_REC_HEATED);
+
+	/* More periods than have passed: the same, the loop ends early. */
+	T_EQ_U32(overrun_after_pulse(1800, UINT64_MAX), 1);
+	T_EQ_U32(chip.core.stats.skipped, 11);
+
+	/* Only the latest period: rht_chip_period(). */
+	T_EQ_U32(overrun_after_pulse(1800, 1), 1);
+	T_EQ_U32(chip.core.stats.skipped, 0);
+
+	/* The latest period inside the pulse is skipped too. */
+	T_EQ_U32(overrun_after_pulse(1500, 3), 0);
+	T_EQ_U32(chip.core.stats.skipped, 3);
 }
 
 /* The heater only while the sensor runs: not in INIT, not in RECOVERY. */
@@ -962,6 +1031,7 @@ main(void)
 		T_CASE(test_start),
 		T_CASE(test_start_without_sensor),
 		T_CASE(test_periods_during_heater),
+		T_CASE(test_periods_overrun),
 		T_CASE(test_heater_outside_run),
 		T_CASE(test_heater_record_in_ring),
 		T_CASE(test_heater_counts_for_state),

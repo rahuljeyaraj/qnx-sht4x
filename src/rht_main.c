@@ -444,7 +444,8 @@ run_cmd(struct rht_drv *d)
  * to the event handling of rht_chip.c. A heater pulse keeps it busy for
  * up to about 1.1 s, so an event may be handled later than it happened.
  * Each period event carries the time its period fell due
- * (rht_qnx_period_due()), and the event handling decides by that time,
+ * (rht_qnx_period_due()) and how many periods it stands for
+ * (rht_qnx_period_n()), and the event handling decides by those times,
  * not by when the event is handled.
  */
 static void *
@@ -472,7 +473,8 @@ sensor_thread(void *arg)
 		}
 		switch (ev) {
 		case RHT_QNX_EV_PERIOD:
-			rht_chip_period(&d->chip, rht_qnx_period_due(d->q));
+			rht_chip_periods(&d->chip, rht_qnx_period_due(d->q),
+			    rht_qnx_period_n(d->q));
 			break;
 		case RHT_QNX_EV_TICK:
 			/* A fault from the control file shows this tick. */
