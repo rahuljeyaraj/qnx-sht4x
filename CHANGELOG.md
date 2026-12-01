@@ -24,5 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `rht-cat`, a client that prints records and runs the commands.
 - `rht-check`, a tool that checks the I2C bus and the sensor through the
   driver's own code.
+- Recovery: when the sensor stops answering, the driver goes to
+  `RECOVERY`, brings it up again on every tick, flags the first record
+  afterwards `RHT_REC_RESTART` and notices a swapped sensor by its
+  serial number. Failure log lines are limited per kind.
+- `config/plms.conf.example`, a `plms` component that starts the
+  driver again whenever it ends.
+- `docs/architecture.md` and `docs/testing.md`.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-sht4x/commits/main
