@@ -44,6 +44,11 @@ struct rht_config {
 	uint32_t precision; /* RHT_PREC_HIGH, _MEDIUM, _LOW */
 };
 
+/* Driver states. */
+#define RHT_STATE_INIT	   0 /* starting: no bring-up has finished yet */
+#define RHT_STATE_RUN	   1 /* the period timer drives measurements */
+#define RHT_STATE_RECOVERY 2 /* the sensor does not answer */
+
 /*
  * One measurement. t_mc and rh_mpct are the sensor output converted
  * with the formulas of SHT4x datasheet section 4.6, rounded to the
