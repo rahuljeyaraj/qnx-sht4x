@@ -2,11 +2,12 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Builds the resource manager rht-sht4x for QNX SDP 8.0 (aarch64le)
-# with qcc, the bring-up tool rht-check, and runs the host unit tests.
+# with qcc, the bring-up tool rht-check and the client rht-cat, and runs
+# the host unit tests.
 # See docs/build.md.
 #
-#   make          build build/aarch64le/rht-sht4x and rht-check (needs
-#                 the SDP environment: source <sdp>/qnxsdp-env.sh)
+#   make          build build/aarch64le/rht-sht4x, rht-check and rht-cat
+#                 (needs the SDP environment: source <sdp>/qnxsdp-env.sh)
 #   make check    build and run the host tests (gcc, no SDP needed)
 #   make clean    remove build/
 #   make help     list the targets
@@ -15,6 +16,7 @@ NAME	= rht-sht4x
 OUT	= build/aarch64le
 TARGET	= $(OUT)/$(NAME)
 TOOL	= $(OUT)/rht-check
+CAT	= $(OUT)/rht-cat
 
 QCC	= qcc -Vgcc_ntoaarch64le
 # Copies the #ifdef __USAGE text of a source file into the binary, for
@@ -70,7 +72,7 @@ $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/
 endif
 endif
 
-all: $(TARGET) $(TOOL)
+all: $(TARGET) $(TOOL) $(CAT)
 
 $(TARGET): $(OBJS)
 	$(QCC) -o $@ $(OBJS) $(LDLIBS)
@@ -78,6 +80,12 @@ $(TARGET): $(OBJS)
 
 $(TOOL): $(TOOL_OBJS)
 	$(QCC) -o $@ $(TOOL_OBJS)
+
+# The client includes only the public header: it needs nothing of the
+# driver.
+$(CAT): tools/rht-cat.c include/rht.h | $(OUT)
+	$(QCC) -O2 -g -Iinclude $(QNX_CFLAGS) -o $@ tools/rht-cat.c
+	$(USEMSG) $@ tools/rht-cat.c
 
 $(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -c -o $@ $<
@@ -105,7 +113,7 @@ clean:
 
 help:
 	@echo "Targets:"
-	@echo "  all    build $(TARGET) and $(TOOL)"
+	@echo "  all    build $(TARGET), $(TOOL) and $(CAT)"
 	@echo "         (default; needs the QNX SDP)"
 	@echo "  check  build and run the host tests (needs gcc)"
 	@echo "  clean  remove build/"
