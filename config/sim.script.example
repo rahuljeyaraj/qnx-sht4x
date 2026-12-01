@@ -1,0 +1,27 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# A short scenario for the simulated sensor:
+#
+#	rht-sht4x -b sim -s sim.script.example -U <uid>:<gid>
+#
+# Each line is "<ms after the previous line> <command> [arguments]"; the
+# commands are listed in docs/usage.md. The simulated sensor starts in
+# air of 25 degC and 50 %RH.
+
+# The room warms up and gets more humid.
+2000 env 26000 55000
+2000 env 27000 60000
+
+# One answer arrives damaged: counted in crc_errors, and the driver
+# measures again at once.
+2000 crc 1
+
+# The sensor is unplugged for 4 s. After three failed measurements the
+# driver goes to RECOVERY; once the sensor answers again it goes back to
+# RUN, and the first record after that is flagged RESTART.
+2000 mute 4000
+
+# Back to the start, and round again.
+8000 env 25000 50000
+4000 loop

@@ -29,15 +29,16 @@ make
 `qnxsdp-env.sh` sets `QNX_HOST` and `QNX_TARGET` and puts `qcc` and the
 SDP's `make` on the `PATH`. Without it, `make` stops and says so.
 
-The results are `build/aarch64le/rht-sht4x`, the driver, and
-`build/aarch64le/rht-check`, a tool for bringing the sensor up. The
-build copies the driver's usage text into the binary, so
+The results are `build/aarch64le/rht-sht4x`, the driver,
+`build/aarch64le/rht-check`, a tool for bringing the sensor up, and
+`build/aarch64le/rht-cat`, a client of the driver. The build copies the
+usage text of the driver and of `rht-cat` into the binaries, so
 `use rht-sht4x` on the target lists the options. `make clean` removes
 `build/`, and `make help` lists the targets.
 
 ## Run the host tests
 
-The unit conversions and, later, the rest of the sensor code are plain
+The sensor code, the option checks and the simulated sensor are plain
 C99 and are tested on the build machine, so the tests need no hardware:
 
 ```sh
@@ -83,22 +84,24 @@ how long).
 
 ## Try the driver
 
-This version attaches `/dev/rht0` but does not access the sensor yet:
-`read()` blocks until the client is interrupted.
-
-Attaching a path needs root, so start the driver as root and give it,
-with `-U`, the user and groups to run as once the path is attached.
-Copy `rht-sht4x` to the target and, as root:
+Copy `rht-sht4x` and `rht-cat` to the target. Attaching a path needs
+root, so start the driver as root and give it, with `-U`, the user and
+groups to run as once the path is attached; the user needs the `i2c`
+group:
 
 ```sh
-./rht-sht4x -U <uid>:<gid>[,<gid>...] &
+./rht-sht4x -U <uid>:<gid>,<i2c gid> &
 ```
 
-`id` shows the IDs of a user. The driver runs in the foreground, logs a
-start line with its version to the system log (`slog2info`) and to
-standard error, and stops on SIGTERM, SIGINT or SIGHUP. Stop it with
-`kill <pid>`. `/dev/rht0` disappears when it stops, and a client
-blocked in `read()` gets `ENODEV`.
+`id` shows the IDs of a user. Then, as any user:
 
-`-n` attaches another path and `-m` sets its permissions (default
-`0644`: everyone may read). See `use rht-sht4x`.
+```sh
+./rht-cat -n 5      # five records
+./rht-cat -i        # what the driver runs on, with the serial number
+./rht-cat -s        # its counters
+```
+
+Without the sensor, `-b sim` runs the driver on a simulated SHT4x.
+Stop the driver with `kill <pid>`: `/dev/rht0` disappears, and a client
+blocked in `read()` gets `ENODEV`. [usage.md](usage.md) describes the
+options, the records, the `devctl()` commands and the heater.
