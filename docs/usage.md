@@ -94,7 +94,7 @@ can clamp them itself as the datasheet advises. Flags:
 | Flag | Meaning |
 |---|---|
 | `RHT_REC_LOST` | records were lost just before this one: this reader fell more than the ring behind |
-| `RHT_REC_HEATED` | the result of a heater pulse, or one of the two records after it while the sensor is still warm; the datasheet's specifications do not hold for these (section 4.9) |
+| `RHT_REC_HEATED` | the result of a heater pulse, or a record made in the 10 s after a 100 ms pulse or the 30 s after a 1000 ms pulse, while the sensor still reads off; the datasheet's specifications do not hold for these (section 4.9) |
 | `RHT_REC_CLAMPED` | the humidity lies outside 0 to 100 % |
 | `RHT_REC_CONFIG` | first record after a change of period or precision |
 | `RHT_REC_RESTART` | first record after the driver brought the sensor up again |
@@ -206,10 +206,13 @@ int error = devctl(fd, DCMD_RHT_HEATER, &h, sizeof(h), NULL);
 ```
 
 The client waits until the pulse is over. The record also goes to every
-reader, flagged `RHT_REC_HEATED`, and so do the next two periodic
-records. Periods that fall due during the pulse are skipped and
-counted. The sensor is busy for the whole pulse, so nothing else is
-sent to it meanwhile.
+reader, flagged `RHT_REC_HEATED`, and so do the periodic records of the
+next 10 s after a 100 ms pulse, or of the next 30 s after a 1000 ms
+pulse. On an SHT40 the temperature reading falls back within seconds,
+but the humidity reading goes below the air's after the pulse and
+stays there for about 10 s, even after a 100 ms pulse. Periods that
+fall due during the pulse are skipped and counted. The sensor is busy
+for the whole pulse, so nothing else is sent to it meanwhile.
 
 A guard protects the sensor. It refuses a pulse, before anything is
 sent:

@@ -40,8 +40,21 @@
  */
 #define RHT_CORE_READ_RETRIES 3
 
-/* Periodic records after a heater pulse that still get RHT_REC_HEATED. */
-#define RHT_CORE_WARM_RECORDS 2
+/*
+ * How long after a heater pulse ends the records still get
+ * RHT_REC_HEATED, after a 100 ms and a 1000 ms pulse. The datasheet's
+ * specifications do not hold while the sensor heats (SHT4x datasheet,
+ * section 4.9), and an SHT40 read off for seconds after a pulse. After
+ * 200 mW for 100 ms its temperature reading was back within 0.1 degC
+ * after about 9 s; its humidity reading went below the air's, by up to
+ * 5 %RH at 75 %RH, and was back within about 1 %RH after 10 s. Its
+ * slowest part faded with a time constant of about 5.4 s. A 1 s pulse
+ * at 200 mW heats the sensor far more; with that time constant its
+ * humidity reading would be back within about 1 %RH after some 25 s,
+ * so its time is 30 s. That is an estimate: no such pulse was measured.
+ */
+#define RHT_CORE_WARM_SHORT_MS 10000
+#define RHT_CORE_WARM_LONG_MS  30000
 
 /* Counters since rht_core_init(). */
 struct rht_core_stats {
@@ -65,7 +78,6 @@ struct rht_core {
 	uint32_t serial;
 	bool started;	    /* a bring-up succeeded: the next is a re-init */
 	uint8_t next_flags; /* RHT_REC_CONFIG, _RESTART for the next record */
-	unsigned int warm_left; /* periodic records still to mark heated */
 
 	bool have_temp;	   /* last_t_mc holds a good temperature */
 	int32_t last_t_mc; /* from the latest record */
@@ -78,6 +90,7 @@ struct rht_core {
 	bool heated;
 	uint64_t heat_start_ns;
 	uint64_t heat_end_ns;
+	uint64_t warm_until_ns; /* records before this are RHT_REC_HEATED */
 
 	/*
 	 * Reads tried again after a heater command: RHT_CORE_READ_RETRIES.
@@ -133,8 +146,9 @@ int rht_core_measure(struct rht_core *core, struct rht_record *rec);
 /*
  * Runs one heater pulse of power_mw (20, 110 or 200) for ms (100 or
  * 1000), and puts the measurement the sensor makes at its end in *rec,
- * with RHT_REC_HEATED; the next RHT_CORE_WARM_RECORDS records from
- * rht_core_measure() get the flag too. Before any transfer the guard
+ * with RHT_REC_HEATED; the records rht_core_measure() makes until
+ * RHT_CORE_WARM_SHORT_MS or RHT_CORE_WARM_LONG_MS after the pulse ended
+ * get the flag too. Before any transfer the guard
  * refuses a pulse with EAGAIN when it would heat more than 10 % of the
  * time, and with ERANGE when the latest temperature is above 65 degC or
  * there is none yet. Returns 0, EINVAL for a power or time the sensor

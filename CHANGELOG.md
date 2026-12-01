@@ -18,7 +18,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   timer and serves the records at `/dev/rht0`: blocking and
   non-blocking reads, several clients each with its own position,
   `select()` and `poll()`, and `devctl()` commands for its info,
-  configuration and counters and for a guarded heater pulse.
+  configuration and counters and for a guarded heater pulse. Records
+  are flagged `RHT_REC_HEATED` for 10 s after a 100 ms pulse and 30 s
+  after a 1000 ms pulse, while the sensor still reads off.
 - A simulated sensor inside the driver (`-b sim`), with a script and
   a control file for air changes and faults.
 - `rht-cat`, a client that prints records and runs the commands.
