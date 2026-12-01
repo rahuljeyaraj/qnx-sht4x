@@ -20,6 +20,13 @@ BINS	= $(TESTS:%=$(BUILD)/%)
 # Sources each test program links besides its own file and the harness.
 SRCS_test_units = ../src/rht_units.c
 
+# Sensirion's driver, imported unchanged, built once with the same flags
+# as the tests.
+SN_SRCS	= ../sensirion/sht4x_i2c.c ../sensirion/sensirion_common.c \
+    ../sensirion/sensirion_i2c.c
+SN_OBJS	= $(SN_SRCS:../sensirion/%.c=$(BUILD)/sensirion/%.o)
+SN_HDRS	= $(wildcard ../sensirion/*.h)
+
 HARNESS	= t.c t.h
 HDRS	= $(wildcard ../include/*.h ../src/*.h)
 
@@ -28,7 +35,9 @@ HDRS	= $(wildcard ../include/*.h ../src/*.h)
 
 all: $(BINS)
 
-check: $(BINS)
+# The Sensirion objects are built, so the compiler checks them, but no
+# test links them: nothing provides the I2C functions they call yet.
+check: $(BINS) $(SN_OBJS)
 	@fail=0; \
 	for t in $(BINS); do \
 		echo "# $${t##*/}"; \
@@ -48,7 +57,11 @@ $(BINS): $(BUILD)/%: %.c $$(SRCS_$$*) $(HARNESS) $(HDRS) $(BUILD)/flags \
     | $(BUILD)
 	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) -o $@ $< t.c $(SRCS_$*) $(LDFLAGS)
 
-$(BUILD):
+$(SN_OBJS): $(BUILD)/sensirion/%.o: ../sensirion/%.c $(SN_HDRS) \
+    $(BUILD)/flags | $(BUILD)/sensirion
+	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) -c -o $@ $<
+
+$(BUILD) $(BUILD)/sensirion:
 	mkdir -p $@
 
 clean:

@@ -22,9 +22,11 @@ USEMSG	= usemsg
 # Each source file is built with one of two flag sets:
 #   QNX   start-up, resource manager; QNX OS headers
 #   PORT  portable C99; only standard C headers, also built by the host
-#         tests
+#         tests. Sensirion's driver in sensirion/ is portable too.
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c
 PORT_SRCS = src/rht_units.c
+SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
+    sensirion/sensirion_i2c.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
@@ -37,6 +39,7 @@ LDLIBS	= -lslog2
 
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
+SN_OBJS	= $(SN_SRCS:sensirion/%.c=$(OUT)/%.o)
 OBJS	= $(QNX_OBJS) $(PORT_OBJS)
 
 .DEFAULT_GOAL = all
@@ -53,7 +56,9 @@ $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/
 endif
 endif
 
-all: $(TARGET)
+# Sensirion's objects are built, so the compiler checks them, but not
+# linked: nothing provides the I2C functions they call yet.
+all: $(TARGET) $(SN_OBJS)
 
 $(TARGET): $(OBJS)
 	$(QCC) -o $@ $(OBJS) $(LDLIBS)
@@ -63,6 +68,9 @@ $(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -c -o $@ $<
 
 $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
+	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
+
+$(SN_OBJS): $(OUT)/%.o: sensirion/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
 
 $(OUT):
@@ -84,5 +92,5 @@ help:
 # Header dependencies from the last qcc build. Read only for qcc goals: on
 # Windows they hold drive-letter paths that other hosts' make rejects.
 ifneq ($(QCC_GOALS),)
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(SN_OBJS:.o=.d)
 endif
