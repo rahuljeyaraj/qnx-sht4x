@@ -449,10 +449,10 @@ test_periods_during_heater(void)
 	rht_chip_stats(&chip, &st);
 	T_EQ_U32(st.skipped, 11);
 
-	/* The first two records after the pulse are still warm. */
+	/* The records soon after the pulse are still warm. */
 	T_ASSERT((store[before % RING].flags & RHT_REC_HEATED) != 0);
 	T_ASSERT((store[(before + 1) % RING].flags & RHT_REC_HEATED) != 0);
-	T_EQ_U32(store[(before + 2) % RING].flags & RHT_REC_HEATED, 0);
+	T_ASSERT((store[(before + 2) % RING].flags & RHT_REC_HEATED) != 0);
 	T_EQ_U32(sd.sim.rule_violations, 0);
 	T_EQ_U32(sd.sim.nacks, 0);
 }

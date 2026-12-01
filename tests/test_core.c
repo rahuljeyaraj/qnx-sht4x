@@ -564,24 +564,89 @@ test_heater_commands(void)
 	no_rule_broken();
 }
 
-/* The pulse's record and the next two are HEATED; the third is not. */
+/*
+ * The pulse's record is HEATED, and so are the records made until
+ * RHT_CORE_WARM_SHORT_MS or RHT_CORE_WARM_LONG_MS after the pulse
+ * ended, however many there are; later ones are not.
+ */
 static void
 test_heater_warm_records(void)
 {
+	static const struct {
+		uint32_t ms, warm_ms;
+	} v[] = {
+		{ 100, RHT_CORE_WARM_SHORT_MS },
+		{ 1000, RHT_CORE_WARM_LONG_MS },
+	};
 	struct rht_record rec;
-	int i;
+	uint64_t warm_end;
+	size_t i;
 
-	setup_started();
-	T_EQ_U32(rht_core_heater(&core, 20, 1000, &rec), 0);
-	T_EQ_U32(rec.flags, RHT_REC_HEATED);
-	for (i = 0; i < 2; i++) {
-		advance_ms(1000);
-		T_EQ_U32(rht_core_measure(&core, &rec), 0);
+	for (i = 0; i < T_NCASES(v); i++) {
+		setup_started();
+		T_EQ_U32(rht_core_heater(&core, 20, v[i].ms, &rec), 0);
 		T_EQ_U32(rec.flags, RHT_REC_HEATED);
+		warm_end = core.heat_end_ns + v[i].warm_ms * MS_NS;
+		/* Every 100 ms, up to the last one before the end. */
+		while (sim_now_ns(&b.sim) + 100 * MS_NS < warm_end) {
+			advance_ms(100);
+			T_EQ_U32(rht_core_measure(&core, &rec), 0);
+			if (!T_EQ_U32(rec.flags, RHT_REC_HEATED))
+				break;
+		}
+		advance_ms(100);
+		T_EQ_U32(rht_core_measure(&core, &rec), 0);
+		T_EQ_U32(rec.flags, 0);
+		no_rule_broken();
 	}
-	advance_ms(1000);
+
+	/* A record long after a pulse is not HEATED, even the first one. */
+	setup_started();
+	T_EQ_U32(rht_core_heater(&core, 20, 100, &rec), 0);
+	advance_ms(60000);
 	T_EQ_U32(rht_core_measure(&core, &rec), 0);
 	T_EQ_U32(rec.flags, 0);
+	no_rule_broken();
+}
+
+/* A pulse never shortens the time the records of an earlier one get. */
+static void
+test_heater_warm_kept(void)
+{
+	struct rht_record rec;
+	uint64_t later;
+
+	setup_started();
+	later = sim_now_ns(&b.sim) + 3600000 * MS_NS;
+	core.warm_until_ns = later;
+	T_EQ_U32(rht_core_heater(&core, 20, 100, &rec), 0);
+	T_EQ_U64(core.warm_until_ns, later);
+	advance_ms(60000);
+	T_EQ_U32(rht_core_measure(&core, &rec), 0);
+	T_EQ_U32(rec.flags, RHT_REC_HEATED);
+	no_rule_broken();
+}
+
+/*
+ * A re-init inside the time after a pulse keeps it: the first record
+ * after the bring-up is RESTART and HEATED.
+ */
+static void
+test_heater_warm_restart(void)
+{
+	struct rht_record rec;
+	uint64_t until;
+
+	setup_started();
+	T_EQ_U32(rht_core_heater(&core, 20, 100, &rec), 0);
+	until = core.warm_until_ns;
+	advance_ms(1000);
+	T_EQ_U32(rht_core_start(&core, &rec), 0);
+	T_EQ_U32(rec.flags, RHT_REC_RESTART | RHT_REC_HEATED);
+	T_EQ_U64(core.warm_until_ns, until);
+	advance_ms(RHT_CORE_WARM_SHORT_MS);
+	T_EQ_U32(rht_core_start(&core, &rec), 0);
+	T_EQ_U32(rec.flags, RHT_REC_RESTART);
 	no_rule_broken();
 }
 
@@ -1041,6 +1106,8 @@ static const struct t_case cases[] = {
 	T_CASE(test_brownout),
 	T_CASE(test_heater_commands),
 	T_CASE(test_heater_warm_records),
+	T_CASE(test_heater_warm_kept),
+	T_CASE(test_heater_warm_restart),
 	T_CASE(test_heater_read_retry),
 	T_CASE(test_heater_crc),
 	T_CASE(test_heater_refused),

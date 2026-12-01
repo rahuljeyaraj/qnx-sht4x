@@ -318,14 +318,9 @@ rht_core_measure(struct rht_core *core, struct rht_record *rec)
 		return (err);
 
 	flags = 0;
-	if (core->warm_left > 0) {
-		/*
-		 * Still warm from a heater pulse (SHT4x datasheet, section
-		 * 4.9).
-		 */
-		core->warm_left--;
+	/* Still warm from a heater pulse (SHT4x datasheet, section 4.9). */
+	if (core->heated && t0 < core->warm_until_ns)
 		flags |= RHT_REC_HEATED;
-	}
 	make_record(core, rec, t_ticks, rh_ticks, (uint8_t)core->cfg.precision,
 	    t0 + m->typ_us * NS_PER_US, flags);
 	return (0);
@@ -380,7 +375,7 @@ rht_core_heater(struct rht_core *core, uint32_t power_mw, uint32_t ms,
 	const struct heat_cmd *h;
 	uint8_t buf[ANSWER_LEN];
 	uint16_t t_ticks = 0, rh_ticks = 0;
-	uint64_t latest, t0;
+	uint64_t latest, t0, warm;
 	unsigned int i;
 	int16_t rc;
 	int err;
@@ -432,9 +427,14 @@ rht_core_heater(struct rht_core *core, uint32_t power_mw, uint32_t ms,
 		latest = t0 + (h->max_us + MEAS_HIGH_MAX_US) * NS_PER_US;
 		if (core->heat_end_ns < latest)
 			core->heat_end_ns = latest;
+		warm = core->heat_end_ns +
+		    (uint64_t)(h->ms == HEAT_LONG_MS ? RHT_CORE_WARM_LONG_MS :
+						       RHT_CORE_WARM_SHORT_MS) *
+			NS_PER_MS;
+		if (warm > core->warm_until_ns)
+			core->warm_until_ns = warm;
 		core->stats.heater_pulses++;
 		core->stats.heater_ms += h->ms;
-		core->warm_left = RHT_CORE_WARM_RECORDS;
 	}
 
 	/* A pulse is not repeated for a bad CRC: it would heat again. */
