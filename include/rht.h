@@ -32,6 +32,18 @@
 #define RHT_PREC_MEDIUM 1
 #define RHT_PREC_LOW	2
 
+/* Limits of rht_config.period_ms. */
+#define RHT_PERIOD_MIN_MS     100
+#define RHT_PERIOD_MAX_MS     3600000
+#define RHT_PERIOD_DEFAULT_MS 1000
+
+/* What the driver measures, and how often. */
+struct rht_config {
+	uint32_t size;	    /* sizeof(struct rht_config) */
+	uint32_t period_ms; /* time between measurements */
+	uint32_t precision; /* RHT_PREC_HIGH, _MEDIUM, _LOW */
+};
+
 /*
  * One measurement. t_mc and rh_mpct are the sensor output converted
  * with the formulas of SHT4x datasheet section 4.6, rounded to the
