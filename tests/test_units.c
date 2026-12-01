@@ -4,9 +4,10 @@
  */
 
 /*
- * Tests of the unit conversions and the record layout. The expected
- * values are worked out from the formulas of SHT4x datasheet section 4.6
- * with exact fractions, not computed with the code under test.
+ * Tests of the unit conversions and of the layout of the structures
+ * applications see (include/rht.h). The expected values are worked out
+ * from the formulas of SHT4x datasheet section 4.6 with exact fractions,
+ * not computed with the code under test.
  */
 
 #include <stddef.h>
@@ -30,6 +31,62 @@ test_record_layout(void)
 	T_EQ_U32(offsetof(struct rht_record, precision), 25);
 	T_EQ_U32(offsetof(struct rht_record, reserved), 26);
 	T_EQ_U32(sizeof(((struct rht_record *)NULL)->reserved), 6);
+}
+
+/*
+ * The devctl() structures are part of the interface too: an application
+ * built against another version of the header must find every field in
+ * the same place.
+ */
+static void
+test_devctl_layout(void)
+{
+	T_EQ_U32(sizeof(struct rht_config), 12);
+	T_EQ_U32(offsetof(struct rht_config, size), 0);
+	T_EQ_U32(offsetof(struct rht_config, period_ms), 4);
+	T_EQ_U32(offsetof(struct rht_config, precision), 8);
+
+	T_EQ_U32(sizeof(struct rht_info), 100);
+	T_EQ_U32(offsetof(struct rht_info, size), 0);
+	T_EQ_U32(offsetof(struct rht_info, part), 4);
+	T_EQ_U32(offsetof(struct rht_info, version), 20);
+	T_EQ_U32(offsetof(struct rht_info, bus), 36);
+	T_EQ_U32(offsetof(struct rht_info, backend), 68);
+	T_EQ_U32(offsetof(struct rht_info, serial), 72);
+	T_EQ_U32(offsetof(struct rht_info, addr), 76);
+	T_EQ_U32(offsetof(struct rht_info, config), 80);
+	T_EQ_U32(offsetof(struct rht_info, record_size), 92);
+	T_EQ_U32(offsetof(struct rht_info, ring_size), 96);
+
+	T_EQ_U32(sizeof(struct rht_heater), 48);
+	T_EQ_U32(offsetof(struct rht_heater, size), 0);
+	T_EQ_U32(offsetof(struct rht_heater, power_mw), 4);
+	T_EQ_U32(offsetof(struct rht_heater, time_ms), 8);
+	T_EQ_U32(offsetof(struct rht_heater, reserved), 12);
+	T_EQ_U32(offsetof(struct rht_heater, rec), 16);
+
+	T_EQ_U32(sizeof(struct rht_stats), 72);
+	T_EQ_U32(offsetof(struct rht_stats, size), 0);
+	T_EQ_U32(offsetof(struct rht_stats, state), 4);
+	T_EQ_U32(offsetof(struct rht_stats, records), 8);
+	T_EQ_U32(offsetof(struct rht_stats, i2c_errors), 16);
+	T_EQ_U32(offsetof(struct rht_stats, crc_errors), 20);
+	T_EQ_U32(offsetof(struct rht_stats, read_retries), 24);
+	T_EQ_U32(offsetof(struct rht_stats, skipped), 28);
+	T_EQ_U32(offsetof(struct rht_stats, recoveries), 32);
+	T_EQ_U32(offsetof(struct rht_stats, sensor_changes), 36);
+	T_EQ_U32(offsetof(struct rht_stats, heater_pulses), 40);
+	T_EQ_U32(offsetof(struct rht_stats, reserved), 44);
+	T_EQ_U32(offsetof(struct rht_stats, heater_ms), 48);
+	T_EQ_U32(offsetof(struct rht_stats, fd_records), 56);
+	T_EQ_U32(offsetof(struct rht_stats, fd_lost), 64);
+
+	/* The numbers applications compare against. */
+	T_EQ_U32(RHT_BACKEND_I2C, 1);
+	T_EQ_U32(RHT_BACKEND_SIM, 2);
+	T_EQ_U32(RHT_STATE_INIT, 0);
+	T_EQ_U32(RHT_STATE_RUN, 1);
+	T_EQ_U32(RHT_STATE_RECOVERY, 2);
 }
 
 static void
@@ -182,6 +239,7 @@ main(void)
 {
 	static const struct t_case cases[] = {
 		T_CASE(test_record_layout),
+		T_CASE(test_devctl_layout),
 		T_CASE(test_flag_bits),
 		T_CASE(test_temp_golden),
 		T_CASE(test_rh_golden),
