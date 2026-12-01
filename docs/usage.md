@@ -271,8 +271,10 @@ the records. It is a test mode, for trying applications and the driver
 on a Pi with nothing wired. `-d` and `-a` are ignored. The simulated
 sensor follows the datasheet; where the datasheet leaves details open
 it makes its own choices, listed at the top of
-[sim/sht4x_sim.h](../sim/sht4x_sim.h). Its heater warms it far less
-than the real sensor's.
+[sim/sht4x_sim.h](../sim/sht4x_sim.h). Its heater model was fitted to
+heater pulses on one SHT40: the temperature reading rises and falls
+back over seconds, and the humidity reading goes up during the pulse,
+then below the air's for seconds.
 
 It starts in air of 25 °C and 50 %RH. A script (`-s`) or the control
 file (`-c`) changes the air and injects faults. One command per line,

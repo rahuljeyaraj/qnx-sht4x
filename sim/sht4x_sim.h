@@ -6,8 +6,9 @@
 /*
  * A simulated SHT4x on a virtual clock, for the host tests and the
  * driver's simulated backend. It is written from the SHT4x datasheet
- * alone and includes no driver or Sensirion header, so that it cannot
- * share a misreading with the driver.
+ * alone, except for its heater model, which is fitted to readings of a
+ * real sensor. It includes no driver or Sensirion header, so that it
+ * cannot share a misreading with the driver.
  *
  * The caller owns a struct sht4x_sim and moves its clock on with
  * sim_delay_us() or sim_advance_us(); nothing happens between calls.
@@ -47,11 +48,16 @@
  *   tick. High precision adds no noise; medium and low precision add up
  *   to 1 and 2 ticks of repeatable noise (our choice).
  * - Heater commands (section 4.9, Table 9) heat for 0.1 s or 1 s, then
- *   measure at high precision. The heater model is our choice: the
- *   sensor warms by 0.25 m-degC per mW and ms while the heater is on and
- *   cools by 10 m-degC per ms afterwards, down to the air temperature.
- *   Only the temperature changes; the humidity reading stays that of the
- *   air.
+ *   measure at high precision. The heater model is our choice, fitted
+ *   to heater pulses on one SHT40 at about 75 %RH: the temperature
+ *   reading rises while the heater is on and falls back over seconds;
+ *   the humidity reading rises a little while the heater is on, then
+ *   falls below the air's for seconds and comes back, in proportion to
+ *   the air's humidity. A 20 mW pulse of 0.1 s reads about 2.8 degC
+ *   warmer, one of 200 mW about 25 degC; seconds later the humidity
+ *   reads up to about 6 % (of its value) low. The pulses of 1 s at 110
+ *   and 200 mW were not measured: the model's values for them are
+ *   extrapolated.
  * - The soft reset keeps the sensor busy for 1 ms and drops a result not
  *   yet read (Table 5, section 4.8). The datasheet gives only this
  *   maximum; using it for typical timing too is our choice, unverified.
@@ -117,6 +123,8 @@
 #define SIM_ENV_MC_DEFAULT   25000
 #define SIM_ENV_MPCT_DEFAULT 50000
 
+/* Parts of the heater model (sht4x_sim.c). */
+#define SIM_HEAT_PARTS 4
 /* Heater pulses remembered for the duty rule. */
 #define SIM_HEAT_HISTORY 32
 #define SIM_RULE_MSG_LEN 80
@@ -159,10 +167,10 @@ struct sht4x_sim {
 	uint8_t answer[SIM_ANSWER_LEN];
 
 	/* Heater: the latest pulse, and the warming it left. */
-	uint32_t heat_mw;	/* power of the latest pulse */
+	uint32_t heat_mw;	/* the model's power of the latest pulse */
 	uint64_t heat_start_ns; /* when it started */
 	uint64_t heat_end_ns;	/* when it ended or will end */
-	int64_t heat_rise0_uc;	/* warming at heat_start_ns, u-degC */
+	int64_t heat_part0_uw[SIM_HEAT_PARTS]; /* model at heat_start_ns, uW */
 	struct sim_pulse pulse[SIM_HEAT_HISTORY];
 	size_t pulse_next; /* slot for the next pulse */
 
