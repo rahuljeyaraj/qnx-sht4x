@@ -53,6 +53,19 @@ the line `rht-cat` prints at the end; "log" is what the driver writes
 to its standard error and the system log. Stop the driver with
 `kill <pid>`.
 
+## Starting and options
+
+These checks need no sensor. The bad options stop the driver before it
+touches the bus.
+
+| Check | Pass |
+|---|---|
+| `./rht-sht4x` as the normal user | `attach /dev/rht0: Operation not permitted (start as root)`; exit status 1; no `/dev/rht0` |
+| bad options, one at a time: `-x`, `-m 999`, `-U 0:0`, `-a 0x46`, `-r 99`, `-p fast`, `-q 100`, `-P 0`, `-s <file>` without `-b sim`, an extra argument | one line naming the option and the values it takes, then `see "use rht-sht4x"`; exit status 1 |
+| `use rht-sht4x`, `use rht-cat` | the usage text, listing the options of [usage.md](usage.md) |
+| as root: `-b sim -U <uid>:<gid> -m 0444` | `ls -l /dev/rht0` shows `cr--r--r--`, owner `root root`; `pidin` shows the driver's threads with the `-U` user |
+| as root: `-b sim -U <uid>:<gid> -P 255` | log: `sensor thread at priority 255: Operation not permitted`; exit status 1; no `/dev/rht0` |
+
 ## /dev/rht0 on the simulated sensor
 
 These checks run the whole driver with the simulated sensor in place
@@ -69,6 +82,8 @@ of the I2C bus, so they need nothing wired. Start the driver with
 | as root: `rht-cat -C 200,high` while an `rht-cat` reads | `configuration changed`; the reader's next record carries `CONFIG` |
 | `rht-cat -C 200,high` as the normal user | `SET_CONFIG: Operation not permitted` |
 | as root: `rht-cat -H 200,1000`, then at once `rht-cat -H 20,100` | the first prints a `HEATED` record; the second gets `HEATER: Resource temporarily unavailable` |
+| as root: `rht-cat -H 200,1000 &`, then at once `rht-cat -C 500,low` | the second gets `SET_CONFIG: Resource busy`; the first prints its `HEATED` record and exits with status 0 |
+| a client that opens `/dev/rht0` with `O_NONBLOCK` and arms `ionotify()` for input (`_NOTIFY_ACTION_POLLARM`, `_NOTIFY_COND_INPUT`) with a pulse event | no condition met at first, and the pulse comes with the next record; armed again with records waiting, it reports input at once; after reading them all, `read()` fails with `EAGAIN`, and the next record sends the pulse again |
 | `timeout 3 rht-cat` with the driver started with `-r 10000` | returns after the timeout: the blocked read was unblocked |
 | SIGTERM with an `rht-cat` blocked and an `rht-cat -w` waiting | the blocked one: `read: No such device`; the `-w` one returns too; `/dev/rht0` is gone; the driver exits with status 0 |
 
@@ -149,12 +164,24 @@ pulses as root in this order:
 | Check | Pass |
 |---|---|
 | SIGTERM with an `rht-cat` blocked and an `rht-cat -w` waiting | the blocked one: `read: No such device`; the `-w` one wakes, then `read: No such process`; `/dev/rht0` is gone |
-| `kill -KILL <pid>` with an `rht-cat` blocked and an `rht-cat -w` waiting | the blocked one: `read: No such process`; `/dev/rht0` is gone; the `-w` one keeps waiting until it is stopped ([usage.md](usage.md#known-limitations)) |
+| `kill -KILL <pid>` with an `rht-cat` blocked and an `rht-cat -w` waiting | the blocked one: `read: No such process`; `/dev/rht0` is gone; the `-w` one keeps waiting until it is stopped ([README](../README.md#known-limitations)) |
 | `rht-cat` while the driver is not running | `/dev/rht0: No such file or directory` |
 | [config/plms.conf.example](../config/plms.conf.example), its `command` pointing at the driver | `plms -d <file>` exits with status 0 |
 | the driver under plms, started as root with `plms -s rht <file>` | `pidin` shows the driver running as the `-U` user; `rht-cat -n 2` reads |
 | under plms, `kill -SEGV <pid>` twice while the normal user runs `rht-cat -n 3` in a loop | a new pid after each kill; each kill fails one `rht-cat` (`No such file or directory` or `read: No such process`), the next ones read again |
 | stop plms, then the driver by its pid | the driver keeps running when plms stops; after its own SIGTERM `/dev/rht0` is gone |
+
+### Before a release
+
+A short run of the checks above, with the release build on the
+sensor: start the driver with its defaults, then
+
+| Check | Pass |
+|---|---|
+| `rht-cat -n 10`, `rht-cat -i`, `rht-cat -s` | 10 records near room temperature and humidity, summary: seq gaps 0, LOST 0; the info shows the release's driver version, backend `i2c` and the serial number; state `RUN`, `i2c_errors 0`, `crc_errors 0` |
+| as root: `rht-cat -H 20,100` | a `HEATED` record warmer than the record before; log: `heater pulse: 20 mW, 100 ms`; `heater_pulses 1` |
+| as root: `rht-cat -C 500,medium`, then `rht-cat -C 500,low` | `configuration changed` each time; the next record carries `CONFIG`, then records come every 500 ms; `rht-cat -i` shows `every 500 ms, low precision` |
+| SIGTERM | log: `software termination signal: stopped`; exit status 0; `/dev/rht0` is gone |
 
 ### Not tested yet
 
