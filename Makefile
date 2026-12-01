@@ -31,7 +31,7 @@ USEMSG	= usemsg
 # the driver includes its headers for the simulated backend (-b sim).
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c src/rht_qnx.c
 PORT_SRCS = src/rht_units.c src/rht_hal.c src/rht_core.c src/rht_ring.c \
-    src/rht_state.c src/rht_opts.c src/rht_simdev.c
+    src/rht_state.c src/rht_opts.c src/rht_simdev.c src/rht_chip.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
 SIM_SRCS = sim/sht4x_sim.c sim/sht4x_script.c
