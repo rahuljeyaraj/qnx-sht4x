@@ -1,0 +1,11 @@
+# SPDX-FileCopyrightText: 2026 Rahul Jeyaraj
+# SPDX-License-Identifier: Apache-2.0
+#
+# codespell settings, read by local runs and by CI.
+
+[codespell]
+# Licence texts and Sensirion's imported driver are kept exactly as
+# published; build/ is generated.
+skip = ./LICENSE,./LICENSES,./sensirion,./build
+# Names, not typos: FreeBSD's <sys/systm.h> in .clang-format.
+ignore-words-list = systm
