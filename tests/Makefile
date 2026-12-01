@@ -11,14 +11,17 @@ CC	?= cc
 CFLAGS	?= -Wall -Wextra -Werror -g
 # Kept out of CFLAGS so a CFLAGS given on the command line cannot drop it.
 STD	= -std=c99 -pedantic
-CPPFLAGS += -I../include -I../src
+CPPFLAGS += -I../include -I../src -I../sensirion
 
 BUILD	= ../build/host
-TESTS	= test_units
+TESTS	= test_units test_hal
 BINS	= $(TESTS:%=$(BUILD)/%)
 
 # Sources each test program links besides its own file and the harness.
 SRCS_test_units = ../src/rht_units.c
+SRCS_test_hal = ../src/rht_hal.c ../src/rht_units.c
+# Prebuilt objects each test program links: Sensirion's driver.
+OBJS_test_hal = $(SN_OBJS)
 
 # Sensirion's driver, imported unchanged, built once with the same flags
 # as the tests.
@@ -28,16 +31,14 @@ SN_OBJS	= $(SN_SRCS:../sensirion/%.c=$(BUILD)/sensirion/%.o)
 SN_HDRS	= $(wildcard ../sensirion/*.h)
 
 HARNESS	= t.c t.h
-HDRS	= $(wildcard ../include/*.h ../src/*.h)
+HDRS	= $(wildcard ../include/*.h ../src/*.h) $(SN_HDRS)
 
 .PHONY: all check clean FORCE
 .DELETE_ON_ERROR:
 
 all: $(BINS)
 
-# The Sensirion objects are built, so the compiler checks them, but no
-# test links them: nothing provides the I2C functions they call yet.
-check: $(BINS) $(SN_OBJS)
+check: $(BINS)
 	@fail=0; \
 	for t in $(BINS); do \
 		echo "# $${t##*/}"; \
@@ -53,9 +54,10 @@ $(BUILD)/flags: FORCE | $(BUILD)
 	    echo '$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) $(LDFLAGS)' > $@
 
 .SECONDEXPANSION:
-$(BINS): $(BUILD)/%: %.c $$(SRCS_$$*) $(HARNESS) $(HDRS) $(BUILD)/flags \
-    | $(BUILD)
-	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) -o $@ $< t.c $(SRCS_$*) $(LDFLAGS)
+$(BINS): $(BUILD)/%: %.c $$(SRCS_$$*) $$(OBJS_$$*) $(HARNESS) $(HDRS) \
+    $(BUILD)/flags | $(BUILD)
+	$(CC) $(STD) $(CPPFLAGS) $(CFLAGS) -o $@ $< t.c $(SRCS_$*) $(OBJS_$*) \
+	    $(LDFLAGS)
 
 $(SN_OBJS): $(BUILD)/sensirion/%.o: ../sensirion/%.c $(SN_HDRS) \
     $(BUILD)/flags | $(BUILD)/sensirion
