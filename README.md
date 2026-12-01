@@ -37,11 +37,19 @@ See [docs/build.md](docs/build.md). You need your own QNX SDP 8.0
 installation: this repository contains no QNX SDP files, and releases
 are source only.
 
-## Licence
+## Licence and provenance
 
-Apache License 2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). Every
-file states its copyright and licence in SPDX form, checked with
-[REUSE](https://reuse.software/).
+Apache License 2.0, except for Sensirion's files in `sensirion/`
+(below). See [LICENSE](LICENSE) and [NOTICE](NOTICE). Every file states
+its copyright and licence in SPDX form or in [REUSE.toml](REUSE.toml),
+checked with [REUSE](https://reuse.software/).
+
+The SHT4x command and CRC functions in [sensirion/](sensirion/) are
+Sensirion's driver,
+[embedded-i2c-sht4x](https://github.com/Sensirion/embedded-i2c-sht4x),
+under the BSD 3-Clause License ([sensirion/LICENSE](sensirion/LICENSE)).
+They are kept exactly as Sensirion publishes them, at tag `1.1.0`
+(commit `8e16a39`), and are never edited here. Fixes go to Sensirion.
 
 ## Contributing
 

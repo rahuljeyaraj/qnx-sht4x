@@ -1,2 +1,12 @@
 qnx-sht4x
 Copyright 2026 Rahul Jeyaraj
+
+This product includes the SHT4x driver from Sensirion AG
+(embedded-i2c-sht4x), unchanged, in the sensirion/ directory:
+
+Copyright (c) 2018, Sensirion AG
+Copyright (c) 2019, Sensirion AG
+Copyright (c) 2024, Sensirion AG
+All rights reserved.
+
+It is licensed under the BSD 3-Clause License; see sensirion/LICENSE.
