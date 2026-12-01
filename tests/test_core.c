@@ -27,6 +27,7 @@
 #include "rht_core.h"
 #include "rht_hal.h"
 #include "rht_log.h"
+#include "rht_state.h"
 #include "sht4x_sim.h"
 #include "t.h"
 
@@ -75,6 +76,7 @@ struct bus {
 
 static struct bus b;
 static struct rht_core core;
+static uint8_t last_flags; /* of the latest record run_event() made */
 
 static void
 log_xfer(char kind, uint8_t cmd, int err)
@@ -909,6 +911,118 @@ test_reinit_swap(void)
 	no_rule_broken();
 }
 
+/*
+ * Carries out the actions for one event the way the thread that talks
+ * to the sensor does, and feeds each result back. Returns the log lines
+ * asked for; *made says whether a record came.
+ */
+static unsigned int
+run_event(struct rht_sm *sm, enum rht_sm_event ev, bool *made)
+{
+	struct rht_record rec;
+	unsigned int act, logs;
+
+	logs = 0;
+	*made = false;
+	act = rht_sm_event(sm, ev);
+	while (act != 0) {
+		if ((act & RHT_ACT_LOG) != 0)
+			logs++;
+		if ((act & RHT_ACT_MEASURE) != 0) {
+			*made = rht_core_measure(&core, &rec) == 0;
+			act = rht_sm_event(sm,
+			    *made ? RHT_EV_MEAS_OK : RHT_EV_MEAS_FAIL);
+		} else if ((act & RHT_ACT_START) != 0) {
+			*made = rht_core_start(&core, &rec) == 0;
+			act = rht_sm_event(sm,
+			    *made ? RHT_EV_START_OK : RHT_EV_START_FAIL);
+		} else {
+			act = 0;
+		}
+		if (*made)
+			last_flags = rec.flags;
+	}
+	return (logs);
+}
+
+/* One second on: the period timer and the tick both fire. */
+static unsigned int
+second(struct rht_sm *sm, bool *made)
+{
+	bool tick_made;
+	unsigned int logs;
+
+	advance_ms(1000);
+	logs = run_event(sm, RHT_EV_PERIOD, made);
+	logs += run_event(sm, RHT_EV_TICK, &tick_made);
+	*made = *made || tick_made;
+	return (logs);
+}
+
+/*
+ * The state machine and the core together on the simulated sensor:
+ * start-up without a sensor, the sensor plugged in, a lost read, a
+ * brown-out, an outage during which the sensor is swapped.
+ */
+static void
+test_recovery(void)
+{
+	struct rht_record rec;
+	struct rht_sm sm;
+	unsigned int logs;
+	bool made;
+	int i;
+
+	setup();
+	rht_sm_init(&sm);
+	sim_fault_mute(&b.sim, true);
+	T_EQ_U32(rht_core_start(&core, &rec), EIO);
+	T_EQ_U32(rht_sm_event(&sm, RHT_EV_START_FAIL), RHT_ACT_LOG);
+	T_EQ_U32(second(&sm, &made), 0);
+	T_ASSERT(!made);
+
+	/* Plugged in: the next tick brings it up, as a first start. */
+	sim_fault_mute(&b.sim, false);
+	T_EQ_U32(second(&sm, &made), 1);
+	T_ASSERT(made);
+	T_EQ_U32(last_flags, 0);
+	T_EQ_U32(sm.state, RHT_SM_RUN);
+
+	/* A lost read and a brown-out change nothing. */
+	b.nack_reads = 1;
+	T_EQ_U32(second(&sm, &made), 0);
+	T_ASSERT(!made);
+	sim_fault_power_cycle(&b.sim);
+	T_EQ_U32(second(&sm, &made), 0);
+	T_ASSERT(made);
+	T_EQ_U32(last_flags, 0);
+	T_EQ_U32(sm.state, RHT_SM_RUN);
+
+	/* Unplugged: three failed periods, then RECOVERY. */
+	sim_fault_mute(&b.sim, true);
+	logs = 0;
+	for (i = 0; i < RHT_SM_FAILS; i++)
+		logs += second(&sm, &made);
+	T_EQ_U32(logs, 1);
+	T_EQ_U32(sm.state, RHT_SM_RECOVERY);
+	for (i = 0; i < 3; i++)
+		T_EQ_U32(second(&sm, &made), 0);
+
+	/* Another sensor plugged in: back, restarted, the change counted. */
+	sim_fault_swap(&b.sim, 0x12345678);
+	sim_fault_mute(&b.sim, false);
+	T_EQ_U32(second(&sm, &made), 1);
+	T_ASSERT(made);
+	T_EQ_U32(last_flags, RHT_REC_RESTART);
+	T_EQ_U32(sm.state, RHT_SM_RUN);
+	T_EQ_U32(core.stats.sensor_changes, 1);
+	T_EQ_U32(sm.recoveries, 2);
+	T_EQ_U32(second(&sm, &made), 0);
+	T_ASSERT(made);
+	T_EQ_U32(last_flags, 0);
+	no_rule_broken();
+}
+
 static const struct t_case cases[] = {
 	T_CASE(test_config),
 	T_CASE(test_bringup_order),
@@ -931,6 +1045,7 @@ static const struct t_case cases[] = {
 	T_CASE(test_guard_temp),
 	T_CASE(test_skip_due),
 	T_CASE(test_reinit_swap),
+	T_CASE(test_recovery),
 };
 
 int
