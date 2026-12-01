@@ -20,12 +20,13 @@ QCC	= qcc -Vgcc_ntoaarch64le
 USEMSG	= usemsg
 
 # Each source file is built with one of two flag sets:
-#   QNX   start-up, resource manager; QNX OS headers
+#   QNX   start-up, resource manager, QNX platform layer; QNX OS
+#         headers
 #   PORT  portable C99; only standard C headers, also built by the host
 #         tests. Sensirion's driver in sensirion/ is portable too.
 # The simulated SHT4x in sim/ is portable as well. Its only include
 # directory is sim/, so that it cannot use a driver or Sensirion header.
-QNX_SRCS = src/rht_main.c src/rht_resmgr.c
+QNX_SRCS = src/rht_main.c src/rht_resmgr.c src/rht_qnx.c
 PORT_SRCS = src/rht_units.c src/rht_hal.c src/rht_core.c src/rht_ring.c \
     src/rht_state.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
