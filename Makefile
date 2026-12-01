@@ -2,10 +2,11 @@
 # SPDX-License-Identifier: Apache-2.0
 #
 # Builds the resource manager rht-sht4x for QNX SDP 8.0 (aarch64le)
-# with qcc, and runs the host unit tests. See docs/build.md.
+# with qcc, the bring-up tool rht-check, and runs the host unit tests.
+# See docs/build.md.
 #
-#   make          build build/aarch64le/rht-sht4x (needs the SDP
-#                 environment: source <sdp>/qnxsdp-env.sh)
+#   make          build build/aarch64le/rht-sht4x and rht-check (needs
+#                 the SDP environment: source <sdp>/qnxsdp-env.sh)
 #   make check    build and run the host tests (gcc, no SDP needed)
 #   make clean    remove build/
 #   make help     list the targets
@@ -13,6 +14,7 @@
 NAME	= rht-sht4x
 OUT	= build/aarch64le
 TARGET	= $(OUT)/$(NAME)
+TOOL	= $(OUT)/rht-check
 
 QCC	= qcc -Vgcc_ntoaarch64le
 # Copies the #ifdef __USAGE text of a source file into the binary, for
@@ -47,6 +49,11 @@ PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
 SN_OBJS	= $(SN_SRCS:sensirion/%.c=$(OUT)/%.o)
 SIM_OBJS = $(SIM_SRCS:sim/%.c=$(OUT)/%.o)
 OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(SN_OBJS) $(SIM_OBJS)
+# The tool reaches the sensor through the driver's own code: the
+# platform layer, Sensirion's driver and the sequences with the heater
+# guard.
+TOOL_OBJS = $(OUT)/rht-check.o $(OUT)/rht_qnx.o $(OUT)/rht_core.o \
+    $(OUT)/rht_hal.o $(OUT)/rht_units.o $(SN_OBJS)
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help
@@ -62,14 +69,20 @@ $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/
 endif
 endif
 
-all: $(TARGET)
+all: $(TARGET) $(TOOL)
 
 $(TARGET): $(OBJS)
 	$(QCC) -o $@ $(OBJS) $(LDLIBS)
 	$(USEMSG) $@ src/rht_main.c
 
+$(TOOL): $(TOOL_OBJS)
+	$(QCC) -o $@ $(TOOL_OBJS)
+
 $(QNX_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -c -o $@ $<
+
+$(OUT)/rht-check.o: tools/rht-check.c | $(OUT)
+	$(QCC) $(COMMON_CFLAGS) $(QNX_CFLAGS) -Isrc -c -o $@ $<
 
 $(PORT_OBJS): $(OUT)/%.o: src/%.c | $(OUT)
 	$(QCC) $(COMMON_CFLAGS) $(PORT_CFLAGS) -c -o $@ $<
@@ -91,7 +104,7 @@ clean:
 
 help:
 	@echo "Targets:"
-	@echo "  all    build $(TARGET)"
+	@echo "  all    build $(TARGET) and $(TOOL)"
 	@echo "         (default; needs the QNX SDP)"
 	@echo "  check  build and run the host tests (needs gcc)"
 	@echo "  clean  remove build/"
@@ -99,5 +112,5 @@ help:
 # Header dependencies from the last qcc build. Read only for qcc goals: on
 # Windows they hold drive-letter paths that other hosts' make rejects.
 ifneq ($(QCC_GOALS),)
--include $(OBJS:.o=.d)
+-include $(OBJS:.o=.d) $(OUT)/rht-check.d
 endif
