@@ -24,14 +24,14 @@ USEMSG	= usemsg
 #   PORT  portable C99; only standard C headers, also built by the host
 #         tests. Sensirion's driver in sensirion/ is portable too.
 QNX_SRCS = src/rht_main.c src/rht_resmgr.c
-PORT_SRCS = src/rht_units.c
+PORT_SRCS = src/rht_units.c src/rht_hal.c
 SN_SRCS	= sensirion/sht4x_i2c.c sensirion/sensirion_common.c \
     sensirion/sensirion_i2c.c
 
 QNX_CFLAGS = -std=gnu11 -Wall -Wextra -Werror
 PORT_CFLAGS = -std=c99 -Wall -Wextra -Werror
 
-COMMON_CFLAGS = -O2 -g -Iinclude $(DEPFLAGS)
+COMMON_CFLAGS = -O2 -g -Iinclude -Isensirion $(DEPFLAGS)
 # Header dependencies. qcc ignores a bare -MMD, so pass it to the
 # preprocessor directly, which also needs the object name (-MT).
 DEPFLAGS = -Wp,-MMD,$(@:.o=.d),-MP,-MT,$@
@@ -40,7 +40,7 @@ LDLIBS	= -lslog2
 QNX_OBJS = $(QNX_SRCS:src/%.c=$(OUT)/%.o)
 PORT_OBJS = $(PORT_SRCS:src/%.c=$(OUT)/%.o)
 SN_OBJS	= $(SN_SRCS:sensirion/%.c=$(OUT)/%.o)
-OBJS	= $(QNX_OBJS) $(PORT_OBJS)
+OBJS	= $(QNX_OBJS) $(PORT_OBJS) $(SN_OBJS)
 
 .DEFAULT_GOAL = all
 .PHONY: all check clean help
@@ -56,9 +56,7 @@ $(error QNX_TARGET is not set. Run "source <sdp>/qnxsdp-env.sh" first; see docs/
 endif
 endif
 
-# Sensirion's objects are built, so the compiler checks them, but not
-# linked: nothing provides the I2C functions they call yet.
-all: $(TARGET) $(SN_OBJS)
+all: $(TARGET)
 
 $(TARGET): $(OBJS)
 	$(QCC) -o $@ $(OBJS) $(LDLIBS)
@@ -92,5 +90,5 @@ help:
 # Header dependencies from the last qcc build. Read only for qcc goals: on
 # Windows they hold drive-letter paths that other hosts' make rejects.
 ifneq ($(QCC_GOALS),)
--include $(OBJS:.o=.d) $(SN_OBJS:.o=.d)
+-include $(OBJS:.o=.d)
 endif
