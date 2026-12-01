@@ -666,6 +666,80 @@ test_set_config(void)
 	T_EQ_U32(newest().precision, RHT_PREC_MEDIUM);
 }
 
+/* The period_start hook: what it was asked, and what it answers. */
+static struct {
+	unsigned int calls;
+	uint32_t period_ms;
+	int error;
+} timer;
+
+static int
+hook_period_start(void *arg, uint32_t period_ms)
+{
+	(void)arg;
+	timer.calls++;
+	timer.period_ms = period_ms;
+	return (timer.error);
+}
+
+/*
+ * SET_CONFIG with a new period starts the timer first, and a timer that
+ * cannot be started leaves everything as it was. A new precision alone
+ * leaves the timer alone.
+ */
+static void
+test_set_config_timer(void)
+{
+	struct rht_config bad = { sizeof(bad), 99, RHT_PREC_LOW };
+	struct rht_config prec = { sizeof(prec), 1000, RHT_PREC_LOW };
+	struct rht_config period = { sizeof(period), 200, RHT_PREC_MEDIUM };
+	struct rht_record rec;
+
+	setup();
+	chip.h.period_start = hook_period_start;
+	memset(&timer, 0, sizeof(timer));
+	rht_chip_start(&chip);
+
+	/* Bad values: refused before the timer. */
+	T_EQ_U32(rht_chip_set_config(&chip, &bad), EINVAL);
+	T_EQ_U32(timer.calls, 0);
+
+	/* The timer cannot be started: nothing changes. */
+	timer.error = EAGAIN;
+	T_EQ_U32(rht_chip_set_config(&chip, &period), EAGAIN);
+	T_EQ_U32(timer.calls, 1);
+	T_EQ_U32(timer.period_ms, 200);
+	T_EQ_U32(chip.core.cfg.period_ms, 1000);
+	T_EQ_U32(chip.core.cfg.precision, RHT_PREC_HIGH);
+	T_EQ_U32(logged("period timer: "), 1);
+	T_EQ_U32(logged("; not changed"), 1);
+	T_EQ_U32(logged("configuration changed"), 0);
+	host_ns += 1000 * MS_NS;
+	rht_chip_period(&chip, host_ns);
+	rec = newest();
+	T_EQ_U32(rec.flags & RHT_REC_CONFIG, 0);
+	T_EQ_U32(rec.precision, RHT_PREC_HIGH);
+
+	/* The timer starts: the new period and precision apply. */
+	timer.error = 0;
+	T_EQ_U32(rht_chip_set_config(&chip, &period), 0);
+	T_EQ_U32(timer.calls, 2);
+	T_EQ_U32(timer.period_ms, 200);
+	T_EQ_U32(chip.core.cfg.period_ms, 200);
+	T_EQ_U32(chip.core.cfg.precision, RHT_PREC_MEDIUM);
+
+	/* The same period with a new precision: no new timer. */
+	prec.period_ms = 200;
+	T_EQ_U32(rht_chip_set_config(&chip, &prec), 0);
+	T_EQ_U32(timer.calls, 2);
+	T_EQ_U32(chip.core.cfg.precision, RHT_PREC_LOW);
+	host_ns += 200 * MS_NS;
+	rht_chip_period(&chip, host_ns);
+	rec = newest();
+	T_EQ_U32(rec.flags & RHT_REC_CONFIG, RHT_REC_CONFIG);
+	T_EQ_U32(rec.precision, RHT_PREC_LOW);
+}
+
 /* A fault cannot flood the log: at most 5 lines a second of a kind. */
 static void
 test_log_rate(void)
@@ -1036,6 +1110,7 @@ main(void)
 		T_CASE(test_heater_record_in_ring),
 		T_CASE(test_heater_counts_for_state),
 		T_CASE(test_set_config),
+		T_CASE(test_set_config_timer),
 		T_CASE(test_log_rate),
 		T_CASE(test_stats),
 		T_CASE(test_recover_nack),
