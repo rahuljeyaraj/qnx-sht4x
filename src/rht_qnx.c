@@ -414,25 +414,35 @@ rht_qnx_timer_once(struct rht_qnx *q, struct rht_qnx_timer *t,
 int
 rht_qnx_period_start(struct rht_qnx *q, uint32_t period_ms)
 {
-	uint64_t t0;
+	struct rht_qnx_timer t = { .created = false };
+	uint64_t period, t0;
+	unsigned int gen;
 	int error;
 
 	if (period_ms == 0)
 		return (EINVAL);
 	/*
 	 * A new timer with a new generation: deleting the old one does not
-	 * take back a pulse of it that is already queued.
+	 * take back a pulse of it that is already queued. The old timer
+	 * goes only once the new one runs, so a failure leaves the period
+	 * as it was. Its events cannot be taken in before the generation
+	 * below is set: this thread is the one that takes them in.
 	 */
-	rht_qnx_timer_delete(&q->period);
-	q->period_gen++;
+	gen = q->period_gen + 1;
+	period = (uint64_t)period_ms * NS_PER_MS;
 	t0 = rht_qnx_clock_ns();
+	error = rht_qnx_timer_start(q, &t, RHT_QNX_EV_PERIOD, (int)gen,
+	    t0 + period, period);
+	if (error != 0)
+		return (error);
+	rht_qnx_timer_delete(&q->period);
+	q->period = t;
+	q->period_gen = gen;
 	q->period_t0_ns = t0;
-	q->period_ns = (uint64_t)period_ms * NS_PER_MS;
+	q->period_ns = period;
 	q->period_count = 0;
 	q->period_due_ns = 0;
-	error = rht_qnx_timer_start(q, &q->period, RHT_QNX_EV_PERIOD,
-	    (int)q->period_gen, t0 + q->period_ns, q->period_ns);
-	return (error);
+	return (0);
 }
 
 uint64_t

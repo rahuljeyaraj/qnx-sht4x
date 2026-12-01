@@ -388,23 +388,25 @@ publish(struct rht_drv *d)
 
 /*
  * SET_CONFIG: the core checks the values; a new period restarts the
- * period timer, whose events then fall due from now on.
+ * period timer, whose events then fall due from now on. The timer comes
+ * first, so that a timer that cannot be made fails the command and
+ * leaves the configuration and the period as they were.
  */
 static void
 cmd_set_config(struct rht_drv *d, struct rht_rm_cmd *cmd)
 {
-	uint32_t old_ms;
-	int error;
-
-	old_ms = d->chip.core.cfg.period_ms;
-	cmd->error = rht_chip_set_config(&d->chip, &cmd->u.cfg);
-	if (cmd->error != 0 || cmd->u.cfg.period_ms == old_ms)
+	cmd->error = rht_core_cfg_check(&cmd->u.cfg);
+	if (cmd->error != 0)
 		return;
-	error = rht_qnx_period_start(d->q, cmd->u.cfg.period_ms);
-	if (error != 0) {
-		rht_log(RHT_LOG_ERR, "period timer: %s", strerror(error));
-		cmd->error = error;
+	if (cmd->u.cfg.period_ms != d->chip.core.cfg.period_ms) {
+		cmd->error = rht_qnx_period_start(d->q, cmd->u.cfg.period_ms);
+		if (cmd->error != 0) {
+			rht_log(RHT_LOG_ERR, "period timer: %s; not changed",
+			    strerror(cmd->error));
+			return;
+		}
 	}
+	cmd->error = rht_chip_set_config(&d->chip, &cmd->u.cfg);
 }
 
 static void

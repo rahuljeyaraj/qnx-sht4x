@@ -105,8 +105,9 @@ uint32_t rht_qnx_i2c_status(const struct rht_qnx *q);
  * Starts the timer that sends RHT_QNX_EV_PERIOD every period_ms
  * milliseconds, the first one period_ms from now. Starting it again
  * changes the period and starts counting anew; a period event of the
- * timer before is dropped, even if it was already waiting. Thread that
- * talks to the sensor.
+ * timer before is dropped, even if it was already waiting. If the new
+ * timer cannot be made, the one before keeps running as it was. Thread
+ * that talks to the sensor. Returns 0 or an errno.
  */
 int rht_qnx_period_start(struct rht_qnx *q, uint32_t period_ms);
 
