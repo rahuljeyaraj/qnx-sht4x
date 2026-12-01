@@ -154,6 +154,9 @@ Errors:
 - `ERANGE`: a heater pulse while the sensor is above 65 °C, or before
   it has measured at all.
 - `ENOTTY`: not a command of this driver.
+- Another error from `SET_CONFIG` with a new period: the driver could
+  not start the timer for it, and logs why. Nothing changes; the old
+  period and precision stay.
 
 ```c
 #include <devctl.h>
@@ -180,7 +183,7 @@ devctl(fd, DCMD_RHT_SET_CONFIG, &cfg, sizeof(cfg), NULL);
 | `crc_errors` | answers with a bad checksum (SHT4x datasheet, section 4.4); the driver measures once more at once |
 | `read_retries` | reads tried again because the answer to a heater pulse was not ready yet |
 | `skipped` | measurement periods that fell due while a heater pulse ran; they are dropped, not made late |
-| `recoveries` | times the sensor stopped answering and the driver went to `RECOVERY` |
+| `recoveries` | times the driver went to `RECOVERY`: the sensor stopped answering, or did not answer at start-up |
 | `sensor_changes` | times the driver brought the sensor up again and found another serial number |
 | `heater_pulses`, `heater_ms` | heater pulses the sensor took, and their heater time |
 | `fd_records`, `fd_lost` | records read on this descriptor, and records it missed by reading too slowly |
@@ -320,3 +323,71 @@ Readers stay open meanwhile: their reads block while there are no
 records, and the first record afterwards is flagged `RHT_REC_RESTART`.
 If the serial number has changed, the log says so and
 `sensor_changes` counts it.
+[architecture.md](architecture.md#states-and-recovery) lists each
+fault the driver handles and what it does.
+
+## Running under plms
+
+QNX's platform lifecycle manager, `plms`, can start the driver once the
+I2C resource manager is up, and start it again if it ends. A component
+for it, also in [config/plms.conf.example](../config/plms.conf.example):
+
+```
+component "rht" {
+    task "main" {
+        command = "<dir>/rht-sht4x"
+        args = "-U <uid>:<gid>,<i2c gid>"
+        waitfor_pathname("/dev/i2c1", 100, 10000)
+        exec()
+    }
+    task "recovery" {
+        repair = "RESTART"
+        max_tries = 5
+        wait_time = 500
+    }
+    start_sequence = ["main"]
+}
+```
+
+- Check the file with `plms -d <file>`, then start the component as
+  root with `plms -s rht <file>`.
+- plms starts the driver as root, and the driver drops to the `-U` user
+  once `/dev/rht0` is attached, as it does when started by hand. When
+  plms starts it again, it starts as root and drops again.
+- With `repair = "RESTART"`, plms starts the driver again when it ends,
+  up to `max_tries` times.
+  The plms documentation describes `max_tries` and `wait_time`.
+- Stopping plms does not stop the driver it started; stop that one too,
+  by its pid.
+- `plms` and its library `libplms.so.1` are part of the QNX SDP; copy
+  them to the target if its image does not have them.
+
+## What clients see when the driver restarts
+
+| What happened | A blocked `read()` | `open("/dev/rht0")` |
+|---|---|---|
+| The driver was stopped (SIGTERM, SIGINT, SIGHUP) | fails with `ENODEV` | fails with `ENOENT` until the driver is started again |
+| The driver was killed or crashed | fails with `ESRCH` | fails with `ENOENT` until plms (or someone) starts it again |
+| The driver is back | | works; the new descriptor starts at the newest record |
+
+A client that should survive a restart closes its descriptor after such
+an error and opens the path again, retrying while `open()` fails with
+`ENOENT`. Sequence numbers start again with the new driver, and its
+first record carries no `RHT_REC_RESTART`: for the new driver it is
+the first bring-up.
+
+## Known limitations
+
+- A client waiting in `select()` or `poll()` is woken when the driver
+  stops, but not when it is killed or crashes: a killed process cannot
+  wake anyone. The client learns of it on its next call on the
+  descriptor. Give `select()` a timeout if that matters.
+- The heater guard remembers the pulses of the running driver only.
+  After a restart it allows a pulse at once, even right after one the
+  driver before ran; wait the guard's time yourself
+  ([The heater](#the-heater)).
+- The serial number is read only when the driver brings the sensor up.
+  A sensor swapped without three measurements failing in between, which
+  a long period makes possible, is not noticed until the next bring-up.
+- Pulling the sensor's power while the driver runs has not been tested
+  on the sensor yet ([testing.md](testing.md#not-tested-yet)).
