@@ -10,6 +10,12 @@
  * periods skipped by their due time during a heater pulse, the heater
  * refused outside RUN and counted by the state machine, its record in
  * the ring, configuration changes and the counters.
+ *
+ * The recovery tests run the driver's events as its sensor thread gets
+ * them (periods with their due times, the tick, the simulated sensor's
+ * clock) and inject the simulated sensor's faults through control lines,
+ * as -c does: every fault the sensor thread handles, a wrong address,
+ * and a restart that finds the sensor still in a heater pulse.
  */
 
 #include <errno.h>
@@ -45,6 +51,24 @@ static unsigned int records; /* calls of the record hook */
 static char log_text[200];
 static unsigned int log_lines;
 
+/* The latest log lines, for tests that look further back than one. */
+#define LOG_KEPT 32
+static char log_kept[LOG_KEPT][200];
+
+/* The event loop of the recovery tests: see run_for(). */
+static uint32_t loop_period_ms;
+static uint64_t next_period, next_tick, next_simtick;
+
+/*
+ * Bus operations around the simulated backend, for faults its control
+ * lines cannot make: a sensor that does not acknowledge anything while
+ * it is busy, and one that hangs in the middle of a measurement.
+ */
+static struct {
+	bool nack_busy;	   /* refuse every transfer while busy */
+	uint32_t stick_ms; /* after the next measurement command, busy */
+} wrap;
+
 void
 rht_log(int level, const char *fmt, ...)
 {
@@ -54,7 +78,22 @@ rht_log(int level, const char *fmt, ...)
 	va_start(ap, fmt);
 	vsnprintf(log_text, sizeof(log_text), fmt, ap);
 	va_end(ap);
+	memcpy(log_kept[log_lines % LOG_KEPT], log_text, sizeof(log_text));
 	log_lines++;
+}
+
+/* Log lines since the last setup that contain text. */
+static unsigned int
+logged(const char *text)
+{
+	unsigned int i, n, first;
+
+	n = 0;
+	first = log_lines > LOG_KEPT ? log_lines - LOG_KEPT : 0;
+	for (i = first; i < log_lines; i++)
+		if (strstr(log_kept[i % LOG_KEPT], text) != NULL)
+			n++;
+	return (n);
 }
 
 static uint64_t
@@ -88,8 +127,64 @@ hook_detail(void *arg, char *buf, size_t len)
 	snprintf(buf, len, " (detail)");
 }
 
+static bool
+sim_busy(void)
+{
+	return (sd.sim.busy_until_ns > sim_now_ns(&sd.sim));
+}
+
+static int
+wrap_write(void *arg, uint8_t addr, const uint8_t *buf, size_t len)
+{
+	int err;
+
+	/* Brings the sim clock up to the host's before asking. */
+	(void)rht_simdev_bus_ops.now_ns(arg);
+	if (wrap.nack_busy && sim_busy())
+		return (EIO);
+	err = rht_simdev_bus_ops.write(arg, addr, buf, len);
+	if (err == 0 && wrap.stick_ms != 0 && len == 1 &&
+	    buf[0] == SIM_CMD_MEASURE_HIGH) {
+		sim_fault_stuck_busy(&sd.sim, wrap.stick_ms);
+		wrap.stick_ms = 0;
+	}
+	return (err);
+}
+
+static int
+wrap_read(void *arg, uint8_t addr, uint8_t *buf, size_t len)
+{
+	(void)rht_simdev_bus_ops.now_ns(arg);
+	if (wrap.nack_busy && sim_busy())
+		return (EIO);
+	return (rht_simdev_bus_ops.read(arg, addr, buf, len));
+}
+
 static void
-setup_period(uint32_t period_ms)
+wrap_delay_us(void *arg, uint32_t us)
+{
+	rht_simdev_bus_ops.delay_us(arg, us);
+}
+
+static uint64_t
+wrap_now_ns(void *arg)
+{
+	return (rht_simdev_bus_ops.now_ns(arg));
+}
+
+static const struct rht_bus_ops wrap_ops = {
+	.write = wrap_write,
+	.read = wrap_read,
+	.delay_us = wrap_delay_us,
+	.now_ns = wrap_now_ns,
+};
+
+/*
+ * A new simulated sensor, ring and chip, with the chip talking through
+ * ops to address addr.
+ */
+static void
+setup_with(const struct rht_bus_ops *ops, uint8_t addr, uint32_t period_ms)
 {
 	static const struct rht_simdev_hooks sh = {
 		.now_ns = host_now_ns,
@@ -113,9 +208,16 @@ setup_period(uint32_t period_ms)
 	records = 0;
 	log_lines = 0;
 	log_text[0] = '\0';
-	T_EQ_U32(rht_chip_init(&chip, &rht_simdev_bus_ops, &sd, SIM_ADDR, &cfg,
-		     "in the simulator", &ch),
+	memset(&wrap, 0, sizeof(wrap));
+	T_EQ_U32(rht_chip_init(&chip, ops, &sd, addr, &cfg, "in the simulator",
+		     &ch),
 	    0);
+}
+
+static void
+setup_period(uint32_t period_ms)
+{
+	setup_with(&rht_simdev_bus_ops, SIM_ADDR, period_ms);
 }
 
 static void
@@ -129,6 +231,80 @@ static struct rht_record
 newest(void)
 {
 	return (store[(ring.head_seq - 1) % RING]);
+}
+
+/*
+ * Starts the driver's events: the first bring-up now, then periods every
+ * loop_period_ms from now, the tick every second half a second out of
+ * step with them, and the simulated sensor's clock every 10 ms.
+ */
+static void
+loop_start(void)
+{
+	loop_period_ms = chip.core.cfg.period_ms;
+	rht_chip_start(&chip);
+	next_period = host_ns + loop_period_ms * MS_NS;
+	next_tick = host_ns + 500 * MS_NS;
+	next_simtick = host_ns + 10 * MS_NS;
+}
+
+/*
+ * Runs the driver's events for ms, as its sensor thread handles them:
+ * one at a time, each period with the time it fell due. A measurement
+ * moves the host clock on, so events may be handled after their time.
+ */
+static void
+run_for(uint32_t ms)
+{
+	uint64_t end, next;
+
+	end = host_ns + ms * MS_NS;
+	for (;;) {
+		next = next_simtick;
+		if (next_period < next)
+			next = next_period;
+		if (next_tick < next)
+			next = next_tick;
+		if (next > end)
+			break;
+		if (host_ns < next)
+			host_ns = next;
+		if (next == next_simtick) {
+			rht_simdev_tick(&sd);
+			next_simtick += 10 * MS_NS;
+		} else if (next == next_period) {
+			rht_chip_period(&chip, next_period);
+			next_period += loop_period_ms * MS_NS;
+		} else {
+			rht_chip_tick(&chip);
+			next_tick += S_NS;
+		}
+	}
+	if (host_ns < end)
+		host_ns = end;
+}
+
+/* A control line for the simulated sensor, as the driver's -c file. */
+static void
+ctl(const char *text)
+{
+	size_t bad_line = 0;
+
+	if (!T_EQ_U32(rht_simdev_ctl(&sd, text, strlen(text), &bad_line), 0))
+		t_diag("line %zu of \"%s\"", bad_line, text);
+}
+
+/* The sequence numbers in the ring have no gap: each is one more. */
+static bool
+seq_continuous(void)
+{
+	uint32_t i;
+
+	for (i = ring.head_seq > RING ? ring.head_seq - RING : 0;
+	     i < ring.head_seq; i++)
+		if (store[i % RING].seq != i)
+			return (false);
+	return (true);
 }
 
 static void
@@ -483,6 +659,301 @@ test_stats(void)
 	T_EQ_U32(st.state, RHT_STATE_INIT);
 }
 
+/*
+ * Commands the sensor does not acknowledge: two in a row change nothing;
+ * three take the driver to RECOVERY with one line, and the next tick
+ * brings it back to RUN with RESTART on the first record.
+ */
+static void
+test_recover_nack(void)
+{
+	struct rht_stats st;
+	unsigned int before;
+
+	setup();
+	loop_start();
+	run_for(2000);
+	T_EQ_U32(records, 3);
+	log_lines = 0;
+
+	ctl("0 nack 2\n");
+	run_for(3000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(chip.core.stats.i2c_errors, 2);
+	T_EQ_U32(records, 4);
+	T_EQ_U32(logged("measurement failed: "), 2);
+	T_EQ_U32(logged(" at the write (detail)"), 2);
+	T_EQ_U32(newest().flags & RHT_REC_RESTART, 0);
+
+	log_lines = 0;
+	before = records;
+	ctl("0 nack 3\n");
+	run_for(3000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(chip.sm.recoveries, 1);
+	T_EQ_U32(records, before);
+	T_EQ_U32(chip.core.stats.i2c_errors, 5);
+	T_EQ_U32(logged("RECOVERY: 3 measurements in a row failed in the "
+			"simulator: "),
+	    1);
+	/* The next tick, before the next period. */
+	run_for(600);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(logged("RUN: sensor running in the simulator, serial "
+			"0x0a06087a"),
+	    1);
+	T_EQ_U32(records, before + 1);
+	T_EQ_U32(newest().flags, RHT_REC_RESTART);
+	run_for(2000);
+	T_EQ_U32(newest().flags, 0);
+	rht_chip_stats(&chip, &st);
+	T_EQ_U32(st.state, RHT_STATE_RUN);
+	T_EQ_U32(st.recoveries, 1);
+	T_EQ_U32(st.sensor_changes, 0);
+	T_ASSERT(seq_continuous());
+	T_EQ_U32(sd.sim.rule_violations, 0);
+}
+
+/*
+ * The sensor unplugged for 5 s: three failed measurements, one line for
+ * the outage however long it lasts, and RUN once it is back.
+ */
+static void
+test_recover_mute(void)
+{
+	unsigned int before;
+
+	setup();
+	loop_start();
+	run_for(1500);
+	log_lines = 0;
+	before = records;
+	ctl("0 mute 5000\n");
+	run_for(4500);
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(records, before);
+	T_EQ_U32(logged("measurement failed: "), 3);
+	T_EQ_U32(logged("RECOVERY: "), 1);
+	T_EQ_U32(log_lines, 4);
+
+	run_for(2000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(chip.sm.recoveries, 1);
+	T_EQ_U32(logged("RUN: sensor running"), 1);
+	T_EQ_U32(log_lines, 5);
+	T_ASSERT(records > before);
+	T_EQ_U32(store[before % RING].flags, RHT_REC_RESTART);
+	/* The tries in RECOVERY count their failed transfers. */
+	T_ASSERT(chip.core.stats.i2c_errors > 3);
+	T_ASSERT(seq_continuous());
+	T_EQ_U32(sd.sim.rule_violations, 0);
+}
+
+/*
+ * A bad CRC is measured again at once: one bad answer loses no record
+ * and logs nothing. Five bad answers fail two measurements in a row,
+ * which RUN takes; six fail three and lead to RECOVERY.
+ */
+static void
+test_recover_crc(void)
+{
+	unsigned int before;
+
+	setup();
+	loop_start();
+	run_for(1500);
+	log_lines = 0;
+	before = records;
+	ctl("0 crc 1\n");
+	run_for(3000);
+	T_EQ_U32(chip.core.stats.crc_errors, 1);
+	T_EQ_U32(records, before + 3);
+	T_EQ_U32(log_lines, 0);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+
+	before = records;
+	ctl("0 crc 5\n");
+	run_for(3000);
+	T_EQ_U32(chip.core.stats.crc_errors, 6);
+	T_EQ_U32(records, before + 1);
+	T_EQ_U32(logged("measurement failed: bad CRC"), 2);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(chip.sm.fails, 0);
+	T_EQ_U32(chip.sm.recoveries, 0);
+
+	before = records;
+	ctl("0 crc 6\n");
+	run_for(2600);
+	T_EQ_U32(chip.core.stats.crc_errors, 12);
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	/* The next tick, before the next period. */
+	run_for(500);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(records, before + 1);
+	T_EQ_U32(newest().flags, RHT_REC_RESTART);
+	T_EQ_U32(chip.core.stats.i2c_errors, 0);
+	T_ASSERT(seq_continuous());
+	T_EQ_U32(sd.sim.rule_violations, 0);
+}
+
+/*
+ * Another sensor in place of the first. The serial number is read at
+ * each bring-up, so a swap shows once the outage of unplugging has taken
+ * the driver through RECOVERY: sensor_changes, a log line, RESTART and
+ * the new serial number. A power loss alone (a brown-out) leaves nothing
+ * to see: the sensor keeps no settings and answers again at once.
+ */
+static void
+test_recover_swap(void)
+{
+	struct rht_stats st;
+	unsigned int before;
+
+	setup();
+	loop_start();
+	run_for(1500);
+	before = records;
+	log_lines = 0;
+	ctl("0 power\n");
+	run_for(3000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(records, before + 3);
+	T_EQ_U32(log_lines, 0);
+	T_EQ_U32(chip.core.stats.i2c_errors, 0);
+	T_EQ_U32(newest().flags, 0);
+
+	before = records;
+	ctl("0 mute 3500\n0 swap 0x12345678\n");
+	run_for(6000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(chip.sm.recoveries, 1);
+	T_EQ_U32(chip.core.serial, 0x12345678);
+	T_EQ_U32(logged("sensor changed: serial 0x12345678, was 0x0a06087a"),
+	    1);
+	T_EQ_U32(logged("RUN: sensor running in the simulator, serial "
+			"0x12345678"),
+	    1);
+	T_EQ_U32(store[before % RING].flags, RHT_REC_RESTART);
+	rht_chip_stats(&chip, &st);
+	T_EQ_U32(st.sensor_changes, 1);
+	T_EQ_U32(sd.sim.rule_violations, 0);
+}
+
+/*
+ * A sensor that stays busy. While it is, its answer is not ready and it
+ * takes no command (SHT4x datasheet, section 4.1), and the driver cannot
+ * tell that from a sensor that is gone except by trying: the simulated
+ * sensor counts each command sent meanwhile as a broken rule. The soft
+ * reset of the bring-up stops what the sensor was doing (section 4.8).
+ */
+static void
+test_recover_busy(void)
+{
+	unsigned int before;
+
+	/* Stuck in the middle of a measurement: the read is refused. */
+	setup_with(&wrap_ops, SIM_ADDR, 1000);
+	loop_start();
+	run_for(1500);
+	before = records;
+	log_lines = 0;
+	wrap.stick_ms = 500;
+	run_for(2000);
+	T_EQ_U32(chip.core.stats.i2c_errors, 1);
+	T_EQ_U32(logged(" at the read (detail)"), 1);
+	T_EQ_U32(records, before + 1);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(sd.sim.rule_violations, 0);
+
+	/*
+	 * Busy for 2 s at a 200 ms period: three refused commands, RECOVERY,
+	 * and the bring-up at the next tick ends it.
+	 */
+	setup_period(200);
+	loop_start();
+	run_for(1100);
+	before = records;
+	ctl("0 busy 2000\n");
+	run_for(700);
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(chip.core.stats.i2c_errors, 3);
+	T_EQ_U32(logged(" at the write (detail)"), 4);
+	T_EQ_U32(sd.sim.rule_violations, 3);
+	run_for(1000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(store[before % RING].flags, RHT_REC_RESTART);
+	T_EQ_U32(sd.sim.rule_violations, 3);
+	T_EQ_U32(chip.sm.recoveries, 1);
+}
+
+/*
+ * The wrong address: nothing answers, so the path stays and the driver
+ * stays in RECOVERY with one line, trying again on every tick; each try
+ * counts its soft reset and serial number command.
+ */
+static void
+test_wrong_address(void)
+{
+	setup_with(&rht_simdev_bus_ops, 0x45, 1000);
+	loop_start();
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(chip.core.stats.i2c_errors, 2);
+	run_for(5000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(log_lines, 1);
+	T_ASSERT(strstr(log_text,
+		     "RECOVERY: the sensor does not answer in the "
+		     "simulator: ") != NULL);
+	T_EQ_U32(chip.core.stats.i2c_errors, 2 + 2 * 5);
+	T_EQ_U32(records, 0);
+	T_EQ_U32(sd.sim.commands, 0);
+	T_EQ_U32(sd.sim.rule_violations, 0);
+}
+
+/*
+ * The driver was killed during a 1 s heater pulse and starts again at
+ * once, so its first bring-up finds the sensor still heating. The
+ * bring-up starts with a soft reset, which stops a running command
+ * (SHT4x datasheet, section 4.8). Whether the sensor acknowledges a soft
+ * reset while it is busy is not known; the simulated sensor does. Either
+ * way the driver gets to RUN: at once if the reset is taken, else on the
+ * first tick after the pulse.
+ */
+static void
+test_restart_during_heater(void)
+{
+	const uint8_t heat = SIM_CMD_HEAT_20MW_1S;
+
+	/* The reset is taken and stops the pulse. */
+	setup();
+	T_EQ_U32(sim_write(&sd.sim, SIM_ADDR, &heat, 1), 0);
+	host_ns += 300 * MS_NS;
+	loop_start();
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(chip.core.stats.i2c_errors, 0);
+	T_EQ_U32(records, 1);
+	T_EQ_U32(sd.sim.rule_violations, 0);
+
+	/* The reset is refused like everything else while busy. */
+	setup_with(&wrap_ops, SIM_ADDR, 1000);
+	wrap.nack_busy = true;
+	T_EQ_U32(sim_write(&sd.sim, SIM_ADDR, &heat, 1), 0);
+	host_ns += 300 * MS_NS;
+	loop_start();
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(chip.core.stats.i2c_errors, 2);
+	T_EQ_U32(log_lines, 1);
+	/* The first tick comes while the pulse still runs. */
+	run_for(600);
+	T_EQ_U32(chip.sm.state, RHT_SM_RECOVERY);
+	T_EQ_U32(chip.core.stats.i2c_errors, 4);
+	run_for(1000);
+	T_EQ_U32(chip.sm.state, RHT_SM_RUN);
+	T_EQ_U32(log_lines, 2);
+	T_EQ_U32(records, 1);
+	T_EQ_U32(sd.sim.rule_violations, 0);
+}
+
 int
 main(void)
 {
@@ -497,6 +968,13 @@ main(void)
 		T_CASE(test_set_config),
 		T_CASE(test_log_rate),
 		T_CASE(test_stats),
+		T_CASE(test_recover_nack),
+		T_CASE(test_recover_mute),
+		T_CASE(test_recover_crc),
+		T_CASE(test_recover_swap),
+		T_CASE(test_recover_busy),
+		T_CASE(test_wrong_address),
+		T_CASE(test_restart_during_heater),
 	};
 
 	return (t_main(cases, T_NCASES(cases)));
