@@ -106,6 +106,7 @@ struct rht_qnx {
 	uint64_t period_ns;
 	uint64_t period_count; /* periods due since period_t0_ns */
 	uint64_t period_due_ns;
+	uint64_t period_n; /* periods the latest period pulse stands for */
 };
 
 static int rht_qnx_write(void *arg, uint8_t addr, const uint8_t *buf,
@@ -442,6 +443,7 @@ rht_qnx_period_start(struct rht_qnx *q, uint32_t period_ms)
 	q->period_ns = period;
 	q->period_count = 0;
 	q->period_due_ns = 0;
+	q->period_n = 0;
 	return (0);
 }
 
@@ -449,6 +451,12 @@ uint64_t
 rht_qnx_period_due(const struct rht_qnx *q)
 {
 	return (q->period_due_ns);
+}
+
+uint64_t
+rht_qnx_period_n(const struct rht_qnx *q)
+{
+	return (q->period_n);
 }
 
 int
@@ -481,7 +489,8 @@ rht_qnx_period_pulse(struct rht_qnx *q, int gen)
 	over = timer_getoverrun(q->period.id);
 	if (over < 0)
 		over = 0;
-	q->period_count += 1 + (uint64_t)over;
+	q->period_n = 1 + (uint64_t)over;
+	q->period_count += q->period_n;
 	q->period_due_ns = q->period_t0_ns + q->period_count * q->period_ns;
 	return (true);
 }

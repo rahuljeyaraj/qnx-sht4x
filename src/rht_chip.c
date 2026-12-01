@@ -24,7 +24,8 @@
 #include "rht_opts.h"
 #include "rht_state.h"
 
-#define NS_PER_S 1000000000ULL
+#define NS_PER_S  1000000000ULL
+#define NS_PER_MS 1000000ULL
 
 static bool
 rate_ok(struct rht_chip *chip, struct rht_chip_rate *rl)
@@ -184,6 +185,28 @@ rht_chip_period(struct rht_chip *chip, uint64_t due_ns)
 	if (rht_sm_running(&chip->sm) && rht_core_skip_due(&chip->core, due_ns))
 		return;
 	run(chip, RHT_EV_PERIOD);
+}
+
+void
+rht_chip_periods(struct rht_chip *chip, uint64_t due_ns, uint64_t n)
+{
+	const struct rht_core *core = &chip->core;
+	uint64_t due, k, period_ns;
+
+	/*
+	 * Newest first. A period before the latest pulse began cannot lie
+	 * inside it, so the loop ends there, and at the clock's zero.
+	 */
+	period_ns = (uint64_t)core->cfg.period_ms * NS_PER_MS;
+	for (k = 1; k < n && rht_sm_running(&chip->sm) && core->heated &&
+	     k <= due_ns / period_ns;
+	     k++) {
+		due = due_ns - k * period_ns;
+		if (due < core->heat_start_ns)
+			break;
+		(void)rht_core_skip_due(&chip->core, due);
+	}
+	rht_chip_period(chip, due_ns);
 }
 
 void
