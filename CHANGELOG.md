@@ -12,27 +12,49 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+The first release.
+
 ### Added
 
-- `rht-sht4x`, a resource manager that measures with the SHT4x on a
-  timer and serves the records at `/dev/rht0`: blocking and
-  non-blocking reads, several clients each with its own position,
-  `select()` and `poll()`, and `devctl()` commands for its info,
-  configuration and counters and for a guarded heater pulse. Records
+- `rht-sht4x`, a resource manager for one Sensirion SHT4x on I2C. It
+  attaches `/dev/rht0` as root and then runs as the user given with
+  `-U`. It measures on a timer, once a second at high precision by
+  default, from every 100 ms to once an hour, at high, medium or low
+  precision.
+- Records of 32 bytes with the temperature in milli-degrees Celsius,
+  the relative humidity in milli-percent (not clamped, flagged when
+  outside 0 to 100 %), the sensor's own output words, a sequence number,
+  flags and the `CLOCK_MONOTONIC` time of the measurement.
+- Blocking and non-blocking `read()`, `select()`, `poll()` and
+  `ionotify()`, and several readers at once, each with its own position:
+  a slow reader loses only its own records, flagged `RHT_REC_LOST`.
+- `devctl()` commands in `include/rht.h`: driver info with the sensor's
+  serial number, get and set the period and precision, counters, skip
+  to the newest record, and a heater pulse of 20, 110 or 200 mW for
+  100 or 1000 ms. A guard refuses a pulse that would heat more than
+  10 % of the time, or one while the sensor reads above 65 °C. Records
   are flagged `RHT_REC_HEATED` for 10 s after a 100 ms pulse and 30 s
   after a 1000 ms pulse, while the sensor still reads off.
-- A simulated sensor inside the driver (`-b sim`), with a script and
-  a control file for air changes and faults.
-- `rht-cat`, a client that prints records and runs the commands.
-- `rht-check`, a tool that checks the I2C bus and the sensor through the
-  driver's own code.
-- Recovery: when the sensor stops answering, the driver goes to
-  `RECOVERY`, brings it up again on every tick, flags the first record
-  afterwards `RHT_REC_RESTART` and notices a swapped sensor by its
-  serial number. Failure log lines are limited per kind.
-- `config/plms.conf.example`, a `plms` component that starts the
-  driver again whenever it ends.
-- `docs/architecture.md`, `docs/testing.md` and
-  `docs/hardware-setup.md`.
+- Recovery without help: when the sensor stops answering, the driver
+  goes to `RECOVERY`, brings it up again on every tick, flags the first
+  record afterwards `RHT_REC_RESTART` and notices a swapped sensor by
+  its serial number. Bus errors, bad checksums and periods skipped
+  during a heater pulse are counted; each change of state is logged
+  once, and failure log lines are limited per kind.
+- `-b sim`: the driver runs on a simulated SHT4x, with a script and a
+  control file for air changes and faults, for trying applications and
+  the driver without the sensor.
+- `rht-cat`, a client that prints records and runs the `devctl()`
+  commands, and `rht-check`, a tool that checks the I2C bus and the
+  sensor through the driver's own code.
+- `config/plms.conf.example` for running the driver under `plms`, and
+  `config/sim.script.example` for the simulated sensor.
+- Sensirion's SHT4x driver (`embedded-i2c-sht4x` 1.1.0, BSD-3-Clause),
+  unchanged, in `sensirion/`.
+- Host tests of the sensor code against the simulated SHT4x
+  (`make check`), and documents on building, wiring, usage, the
+  architecture and testing in `docs/`.
+- Wiring for Adafruit's SHT40 board (4885), the board the driver was
+  tested on, and the checks run on the real sensor.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-sht4x/commits/main

@@ -94,6 +94,14 @@ Some details:
   like a measurement, good or failed. A pulse the guard refuses counts
   for nothing.
 - A heater pulse is refused with `EAGAIN` outside `RUN`.
+- Periods that fall due while a heater pulse runs are skipped and
+  counted in `skipped`, not measured late. Each period event carries
+  the time its period fell due, and the number of periods it stands
+  for when the timer counted some as overruns, so the sensor thread
+  decides by those times, not by when it handles the event.
+- `SET_CONFIG` with a new period starts the new period timer before
+  anything else changes. If the timer cannot be started, the command
+  fails and the period and precision stay as they were.
 - The serial number is read only at a bring-up. A sensor swapped
   without three measurements failing in between is not noticed until
   the next bring-up.

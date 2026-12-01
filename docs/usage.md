@@ -34,7 +34,7 @@ The first log lines name the sensor, what the driver measures, and the
 sensor's serial number once it has answered, for example:
 
 ```
-rht-sht4x: SHT4x at 0x44 on /dev/i2c1, every 1000 ms, high precision, /dev/rht0, driver 0.0.0
+rht-sht4x: SHT4x at 0x44 on /dev/i2c1, every 1000 ms, high precision, /dev/rht0, driver 0.1.0
 rht-sht4x: /dev/rht0 mode 0644, running as uid 1000 gid 1000
 rht-sht4x: RUN: sensor running at 0x44 on /dev/i2c1, serial 0x0a06087a
 ```
@@ -61,12 +61,18 @@ with a message naming it and the values it takes.
 | `-m mode` | `0644` | permissions of the path, octal |
 | `-q n` | `256` | records kept for the readers: a power of two, 16 to 65536 |
 | `-U uid:gid[,gid...]` | | user, group and supplementary groups to run as |
-| `-P prio` | `15` | priority of the thread that talks to the sensor |
+| `-P prio` | `15` | priority of the thread that talks to the sensor, 1 to 255 (below) |
 | `-v` | | more log output; repeat for more |
 
 The precisions are the sensor's three measurement commands (SHT4x
 datasheet, Table 8): lower precision measures faster and repeats a
 little less exactly.
+
+The thread that talks to the sensor starts after the driver has
+dropped to the `-U` user, so `-P` must be a priority that user may use.
+A higher one stops the driver at start-up with
+`sensor thread at priority <n>: Operation not permitted`, and the path
+goes again.
 
 The node belongs to root. With the default mode `0644` everyone may
 read, and only root may change the period or the precision or run a
@@ -246,6 +252,7 @@ rht-cat [-d path] -i | -s | -C ms,prec | -H mW,ms
 
 | Option | What it does |
 |---|---|
+| `-d path` | device, default `/dev/rht0` |
 | `-n count` | stop after count records |
 | `-w` | non-blocking reads, waiting in `select()` between them |
 | `-f` | `DCMD_RHT_FLUSH` before reading |
@@ -383,16 +390,8 @@ the first bring-up.
 
 ## Known limitations
 
-- A client waiting in `select()` or `poll()` is woken when the driver
-  stops, but not when it is killed or crashes: a killed process cannot
-  wake anyone. The client learns of it on its next call on the
-  descriptor. Give `select()` a timeout if that matters.
-- The heater guard remembers the pulses of the running driver only.
-  After a restart it allows a pulse at once, even right after one the
-  driver before ran; wait the guard's time yourself
-  ([The heater](#the-heater)).
-- The serial number is read only when the driver brings the sensor up.
-  A sensor swapped without three measurements failing in between, which
-  a long period makes possible, is not noticed until the next bring-up.
-- Pulling the sensor's power while the driver runs has not been tested
-  on the sensor yet ([testing.md](testing.md#not-tested-yet)).
+The [README](../README.md#known-limitations) lists them. Two that
+clients meet: a client waiting in `select()` or `poll()` is woken when
+the driver stops, but not when it is killed or crashes, so it learns of
+it on its next call on the descriptor; and the heater guard remembers
+the pulses of the running driver only ([The heater](#the-heater)).

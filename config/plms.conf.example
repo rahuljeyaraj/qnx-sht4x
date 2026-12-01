@@ -7,7 +7,8 @@
 //
 // /data/rht is the directory with rht-sht4x. The -U IDs are those of
 // qnxuser and the i2c group on the Raspberry Pi 4 Quick Start Target
-// Image; "id <user>" shows them. docs/usage.md describes each setting.
+// Image; "id <user>" shows them. docs/usage.md and the plms
+// documentation describe the settings.
 
 component "rht" {
     task "main" {

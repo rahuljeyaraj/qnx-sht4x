@@ -163,8 +163,9 @@ Signed-off-by: Your Name <you@example.com>
 ```
 
 - **Areas:** `sht4x` (sensor commands and data), `resmgr` (the
-  `/dev/rht0` interface), `sensor` (the plug-in for QNX's sensor
-  service), `i2c`, `build`, `docs`, `ci`, `tests`, `tools`, `import`.
+  `/dev/rht0` interface), `sensor` (a plug-in for QNX's sensor
+  service, should one be added), `i2c`, `build`, `docs`, `ci`, `tests`,
+  `tools`, `import`.
 - **Subject:** imperative mood, 72 characters or fewer, no full stop.
 - **Body:** wrapped at 72 columns. It says what was wrong, why this is
   the fix, and how it was tested: on hardware (board, SDP version, BSP
