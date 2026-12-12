@@ -632,8 +632,10 @@ log_start(struct rht_drv *d)
 		    "SHT4x at 0x%02x on %s, %s, %s, driver %s",
 		    (unsigned)d->o.addr, d->o.i2c_path, what, d->o.path,
 		    RHT_VERSION);
+	/* The attach may have set the permissions of a security policy. */
 	rht_log(RHT_LOG_INFO, "%s mode %04o, running as uid %d gid %d",
-	    d->o.path, (unsigned)d->o.mode, (int)getuid(), (int)getgid());
+	    d->o.path, (unsigned)(d->rm.attr.mode & 0777), (int)getuid(),
+	    (int)getgid());
 }
 
 /*
