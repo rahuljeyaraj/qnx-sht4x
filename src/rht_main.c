@@ -7,8 +7,9 @@
  * rht-sht4x: start-up, the sensor thread and shutdown.
  *
  * main() parses the options, opens the sensor's backend (the I2C bus, or
- * the simulated sensor), attaches the device path as root, drops to the
- * user given with -U, and starts two threads:
+ * the simulated sensor), attaches the device path, gives up the
+ * privileges only start-up needs (a security policy's type after start-up,
+ * or the user given with -U), and starts two threads:
  *   - the sensor thread, the only one that talks to the sensor: it
  *     brings it up, measures on each period, runs the clients' commands
  *     and handles the timers (rht_chip.h);
@@ -43,7 +44,9 @@ Device:
  -U uid:gid[,gid...]
             user ID, group ID and supplementary group IDs to run as
             once the path is attached. Attaching a path needs root, so
-            start as root and give -U.
+            start as root and give -U. With a security policy, start
+            the driver as that user and with its type instead:
+            on -T type -u uid:gid[,gid...] %C
  -P prio    priority of the thread that talks to the sensor, 1 to 255
             (default 15)
  -v         more log output (repeat for more)
@@ -58,6 +61,7 @@ and to standard error. It stops on SIGTERM, SIGINT or SIGHUP.
 #include <fcntl.h>
 #include <pthread.h>
 #include <sched.h>
+#include <secpol/secpol.h>
 #include <signal.h>
 #include <stdarg.h>
 #include <stdatomic.h>
@@ -178,6 +182,23 @@ mono_ns(void)
 
 	clock_gettime(CLOCK_MONOTONIC, &ts);
 	return ((uint64_t)ts.tv_sec * 1000000000u + (uint64_t)ts.tv_nsec);
+}
+
+/*
+ * Start-up needs more abilities than the driver does afterwards. With a
+ * security policy in force, this changes the process to the type that the
+ * policy derives from its current one with the name "run", and that type
+ * has the abilities to go on with. Returns false if the type did not
+ * change: there is no policy, or it has no such type. The driver then goes
+ * on as it would without a policy.
+ */
+static bool
+change_type(void)
+{
+	if (secpol_transition_type(NULL, NULL, 0) == -1)
+		return (false);
+	rht_log(RHT_LOG_INFO, "security policy: changed type after start-up");
+	return (true);
 }
 
 /*
@@ -536,7 +557,7 @@ rm_cmd_hook(void *arg)
 	return (rht_qnx_send(d->q, RHT_QNX_EV_CMD));
 }
 
-/* Opens what the backend needs. Start-up, as root. */
+/* Opens what the backend needs. Start-up, before privileges are dropped. */
 static int
 open_backend(struct rht_drv *d)
 {
@@ -662,6 +683,7 @@ main(int argc, char *argv[])
 	};
 	pthread_t chip_tid, sig_tid;
 	char msg[160];
+	bool typed;
 	int error;
 
 	rht_opts_default(&d->o);
@@ -696,7 +718,13 @@ main(int argc, char *argv[])
 	if (rht_rm_attach(&d->rm, d->o.path, (mode_t)d->o.mode, d->o.ring,
 		&d->info, &rh) != 0)
 		goto out_destroy;
-	if (d->o.drop) {
+	/*
+	 * Here the path is attached and the bus is open, which the type after
+	 * start-up then needs no abilities for. With a policy the driver can
+	 * be started as its user instead of root, and -U has nothing to drop.
+	 */
+	typed = change_type();
+	if (d->o.drop && (!typed || geteuid() == 0)) {
 		if (drop_privileges(&d->o) != 0)
 			goto out_detach;
 	} else if (geteuid() == 0) {

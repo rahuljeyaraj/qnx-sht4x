@@ -597,6 +597,22 @@ alloc_pulse(struct rht_rm *rm, int *code,
 	return (0);
 }
 
+/* What to change when the attach fails with error, or an empty string. */
+static const char *
+attach_hint(int error)
+{
+	switch (error) {
+	case EPERM:
+		return (" (start as root, or with a security policy's type "
+			"that has the pathspace ability)");
+	case EACCES:
+		return (" (the security policy has no allow_attach rule "
+			"for it)");
+	default:
+		return ("");
+	}
+}
+
 int
 rht_rm_attach(struct rht_rm *rm, const char *path, mode_t mode,
     uint32_t ring_size, const struct rht_info *info,
@@ -675,7 +691,7 @@ rht_rm_attach(struct rht_rm *rm, const char *path, mode_t mode,
 	if (rm->id == -1) {
 		error = errno;
 		rht_log(RHT_LOG_ERR, "attach %s: %s%s", path, strerror(error),
-		    error == EPERM ? " (start as root)" : "");
+		    attach_hint(error));
 		goto out_destroy;
 	}
 
