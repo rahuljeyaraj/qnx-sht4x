@@ -26,9 +26,12 @@ rht-sht4x -U <uid>:<gid>,<i2c gid> &
 ```
 
 `id <user>` shows the IDs. Without `-U` the driver stays root and says
-so in the log. It runs in the foreground, logs to the system log
-(`slog2info`) and to standard error, and stops on SIGTERM, SIGINT or
-SIGHUP. Stop it with `kill <pid>`.
+so in the log. With a QNX security policy the driver needs no root
+([Running with a security policy](#running-with-a-security-policy)).
+
+The driver runs in the foreground, logs to the system log (`slog2info`)
+and to standard error, and stops on SIGTERM, SIGINT or SIGHUP. Stop it
+with `kill <pid>`.
 
 The first log lines name the sensor, what the driver measures, and the
 sensor's serial number once it has answered, for example:
@@ -58,7 +61,7 @@ with a message naming it and the values it takes.
 | `-s file` | | `sim` only: script of air changes and faults, played from the start |
 | `-c file` | | `sim` only: control file, read once a second and then deleted |
 | `-n path` | `/dev/rht0` | path to attach |
-| `-m mode` | `0644` | permissions of the path, octal |
+| `-m mode` | `0644` | permissions of the path, octal, unless a security policy sets them |
 | `-q n` | `256` | records kept for the readers: a power of two, 16 to 65536 |
 | `-U uid:gid[,gid...]` | | user, group and supplementary groups to run as |
 | `-P prio` | `15` | priority of the thread that talks to the sensor, 1 to 255 (below) |
@@ -74,9 +77,11 @@ A higher one stops the driver at start-up with
 `sensor thread at priority <n>: Operation not permitted`, and the path
 goes again.
 
-The node belongs to root. With the default mode `0644` everyone may
-read, and only root may change the period or the precision or run a
-heater pulse: those need a file descriptor opened for writing.
+The node belongs to the user the driver is started as, which is root
+when it is started as above. With the default mode `0644` everyone may
+read. Changing the period or the precision and running a heater pulse
+need a file descriptor opened for writing, which only that user and root
+can get.
 
 ## Records
 
@@ -337,6 +342,43 @@ If the serial number has changed, the log says so and
 `sensor_changes` counts it.
 [architecture.md](architecture.md#states-and-recovery) lists each
 fault the driver handles and what it does.
+
+## Running with a security policy
+
+A QNX security policy gives a process a type, and its rules say what a
+process of that type may do. With a policy in force, start the driver
+with its type and as the user it runs as. It then never runs as root and
+needs no `-U`:
+
+```sh
+on -T <type> -u <uid>:<gid>,<i2c gid> rht-sht4x &
+```
+
+- The type needs an `allow_attach` rule for `/dev/rht0` and the
+  abilities for start-up, among them `channel_connect` for the type of
+  the I2C driver.
+- Once the path is attached and the I2C bus is open, the driver changes
+  to the type that the policy derives from its own with the name `run`.
+  It logs `security policy: changed type after start-up`. The
+  connections it needs are open by then, so this second type needs no
+  abilities to read the sensor, serve clients and stop.
+- If the policy derives no such type, the driver goes on with the type
+  it was started with.
+- The type of a client needs the `channel_connect` ability for the type
+  the driver was started with.
+- Starting as root with `-U` works with a policy too. The driver changes
+  type first and then drops root, so the second type needs the `setuid`
+  and `setgid` abilities for the `-U` IDs.
+
+A `mount_point` rule for `/dev/rht0` sets the owner, the permissions and
+an access control list of the path, in place of `-m`. The driver reads
+the rule from `/proc/boot/secpol.bin` when it starts, and the policy
+need not be pushed for it. Without the rule, `/dev/rht0` belongs to the
+user the driver was started as, and that user can then change the period
+and the precision and run a heater pulse.
+
+Without a security policy the driver starts and runs as described in
+[Starting the driver](#starting-the-driver).
 
 ## Running under plms
 

@@ -60,7 +60,7 @@ touches the bus.
 
 | Check | Pass |
 |---|---|
-| `./rht-sht4x` as the normal user | `attach /dev/rht0: Operation not permitted (start as root)`; exit status 1; no `/dev/rht0` |
+| `./rht-sht4x` as the normal user | `attach /dev/rht0: Operation not permitted (start as root, or with a security policy's type that has the pathspace ability)`; exit status 1; no `/dev/rht0` |
 | bad options, one at a time: `-x`, `-m 999`, `-U 0:0`, `-a 0x46`, `-r 99`, `-p fast`, `-q 100`, `-P 0`, `-s <file>` without `-b sim`, an extra argument | one line naming the option and the values it takes, then `see "use rht-sht4x"`; exit status 1 |
 | `use rht-sht4x`, `use rht-cat` | the usage text, listing the options of [usage.md](usage.md) |
 | as root: `-b sim -U <uid>:<gid> -m 0444` | `ls -l /dev/rht0` shows `cr--r--r--`, owner `root root`; `pidin` shows the driver's threads with the `-U` user |
@@ -170,6 +170,38 @@ pulses as root in this order:
 | the driver under plms, started as root with `plms -s rht <file>` | `pidin` shows the driver running as the `-U` user; `rht-cat -n 2` reads |
 | under plms, `kill -SEGV <pid>` twice while the normal user runs `rht-cat -n 3` in a loop | a new pid after each kill; each kill fails one `rht-cat` (`No such file or directory` or `read: No such process`), the next ones read again |
 | stop plms, then the driver by its pid | the driver keeps running when plms stops; after its own SIGTERM `/dev/rht0` is gone |
+
+### With a security policy
+
+The first checks need one rule, compiled on the build machine with
+`secpolcompile -o policy.bin policy.txt`:
+
+```
+mount_point 1000:1001 { u::rw g::r u:99:rw } /dev/rht0;
+```
+
+On the Pi, as root, link the compiled policy before the driver starts,
+with `ln -sPf <dir>/policy.bin /proc/boot/secpol.bin`. Keep the `-P`. It
+makes a link in memory, which `rm /proc/boot/secpol.bin` takes away
+again. Nothing is pushed.
+
+| Check | Pass |
+|---|---|
+| `getfacl /dev/rht0` | owner 1000 and group 1001, by number or by name; `user::rw-`, `user:99:rw-`, `group::r--`, `other::---`; log: `/dev/rht0 mode 0660` |
+| `on -u 99:99 rht-cat -C 1000,high` | `configuration changed: every 1000 ms, high precision` |
+| `on -u 98:98 rht-cat -n 1` | `/dev/rht0: Permission denied` |
+
+The other checks need a policy in force, with the types that
+[usage.md](usage.md#running-with-a-security-policy) describes. Run
+`rht-cat` as root.
+
+| Check | Pass |
+|---|---|
+| `on -T <type> -u <uid>:<gid>,<i2c gid> ./rht-sht4x` | log: `security policy: changed type after start-up`; `pidin -f an_U` shows the derived type and the user; `rht-cat -n 4` reads, `rht-cat -H 20,100` prints a `HEATED` record; SIGTERM: exit status 0 |
+| `on -T <type> ./rht-sht4x -U <uid>:<gid>,<i2c gid>` | the same log line and derived type; `rht-cat -n 4` reads; SIGTERM: exit status 0 |
+| a type from which the policy derives none with the name `run` | the driver runs with the type it was started with |
+| a type without the `allow_attach` rule | `attach /dev/rht0: Permission denied (the security policy has no allow_attach rule for it)`; exit status 1; no `/dev/rht0` |
+| a type without the `pathspace` ability | `attach /dev/rht0: Operation not permitted (start as root, or with a security policy's type that has the pathspace ability)`; exit status 1; no `/dev/rht0` |
 
 ### Before a release
 

@@ -56,5 +56,11 @@ The first release.
   architecture and testing in `docs/`.
 - Wiring for Adafruit's SHT40 board (4885), the board the driver was
   tested on, and the checks run on the real sensor.
+- Running with a QNX security policy. The driver attaches its path with
+  `secpol_resmgr_attach()`, so a `mount_point` rule can set the owner,
+  the permissions and an access control list of `/dev/rht0`. After
+  start-up it changes type with `secpol_transition_type()`, so it can be
+  started with its type as an ordinary user and never run as root.
+  Without a policy nothing changes.
 
 [unreleased]: https://github.com/rahuljeyaraj/qnx-sht4x/commits/main
