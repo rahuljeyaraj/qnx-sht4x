@@ -346,7 +346,10 @@ fault the driver handles and what it does.
 ## Running with a security policy
 
 A QNX security policy gives a process a type, and its rules say what a
-process of that type may do. With a policy in force, start the driver
+process of that type may do.
+[config/secpol.txt.example](../config/secpol.txt.example) has the rules
+for this driver, with the type `rht_t` and a comment for each right. Put
+them in your own policy and compile that with `secpolcompile`. With a policy in force, start the driver
 with its type and as the user it runs as. It then never runs as root and
 needs no `-U`:
 
@@ -376,6 +379,11 @@ the rule from `/proc/boot/secpol.bin` when it starts, and the policy
 need not be pushed for it. Without the rule, `/dev/rht0` belongs to the
 user the driver was started as, and that user can then change the period
 and the precision and run a heater pulse.
+
+Under `plms`, give the task the type and the user, and leave `-U` out of
+its `args`: `stype = "rht_t"`, `user = "<uid>:<gid>"` and
+`groups = [<i2c gid>]`. Without a policy `plms` ignores
+`stype`, and the driver then has to start as root, with `-U`.
 
 Without a security policy the driver starts and runs as described in
 [Starting the driver](#starting-the-driver).
