@@ -14,30 +14,31 @@ table, so the facts can be checked; it does not copy from it.
 The sensor code is portable C99. Only a thin outer layer knows about
 QNX, so the rest runs on the build machine against a simulated sensor.
 
-```
-  clients of /dev/rht0: open, read, select, devctl
-  ---------------------------------------------------------------------
-  src/rht_resmgr.c   resource manager: descriptors, blocked readers,
-                     notify, devctl, commands to the sensor thread
-  src/rht_main.c     options, attach, privilege drop, threads, signals
-  ---------------------------------------------------------------------
-  src/rht_chip.c     what the sensor thread does with each event
-  src/rht_state.c    the state machine: decisions only, no I/O
-  src/rht_core.c     bring-up, measurement, heater pulse and its guard
-  src/rht_ring.c     the record ring, one position per reader
-  src/rht_units.c    sensor ticks to milli-degrees and milli-percent
-  src/rht_opts.c     option checks
-  src/rht_hal.c      Sensirion's I2C functions on the bus operations
-  sensirion/         Sensirion's driver, unchanged
-  ---------------------------------------------------------------------
-  src/rht_qnx.c      /dev/i2c1, timers,    | src/rht_simdev.c + sim/:
-  channel, events                          | the simulated sensor
-```
+![The layers of rht-sht4x. Programs open and read /dev/rht0. The resource
+manager answers them from the record ring, which the sensor thread fills. The
+sensor thread works with a state machine that recovers from faults, and reaches
+the sensor through Sensirion's driver, which is unchanged. The QNX platform
+layer reaches the SHT40 through messages to i2c-bcm2711. In tests, a simulated
+sensor takes its place.](architecture.svg)
+
+| Layer | File | What is in it |
+|---|---|---|
+| Resource manager | `src/rht_resmgr.c` | descriptors, blocked readers, notify, `devctl()` and the commands to the sensor thread |
+| Process | `src/rht_main.c` | options, attach, privilege drop, threads and signals |
+| | `src/rht_opts.c` | option checks |
+| Record ring | `src/rht_ring.c` | the records, with one position per reader |
+| Sensor thread | `src/rht_chip.c` | what the thread does with each event |
+| | `src/rht_core.c` | bring-up, measurement, and the heater pulse and its guard |
+| | `src/rht_units.c` | sensor ticks to milli-degrees and milli-percent |
+| State machine | `src/rht_state.c` | decisions only, no I/O |
+| Sensirion's driver | `sensirion/` | unchanged |
+| | `src/rht_hal.c` | Sensirion's I2C functions on the bus operations |
+| QNX platform layer | `src/rht_qnx.c` | `/dev/i2c1`, timers, the channel and events |
+| Simulated sensor | `src/rht_simdev.c`, `sim/` | used by the tests and by `-b sim` |
 
 Only `rht_main.c`, `rht_resmgr.c`, `rht_qnx.c` and the tools include
-QNX headers. The middle block, from `rht_chip.c` to `sensirion/`, and
-the simulated sensor in `sim/` build with any C99 compiler, and the
-host tests run them.
+QNX headers. The other files build with any C99 compiler, and the host
+tests run them.
 
 ## Threads
 
