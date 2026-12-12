@@ -92,10 +92,11 @@ what clients see when the driver restarts. The other documents:
 
 ## Known limitations
 
-- It has run on one SHT40, on the Adafruit 4885 board, alone on I2C1.
-  The SHT41 and SHT45 have the same commands but have not been tested,
-  nor has a part at address 0x45. Sharing the bus with other devices'
-  drivers has not been tested.
+- It has run on one SHT40, on the Adafruit 4885 board, alone on I2C1 and
+  next to the drivers of an ASM330LHH, a GT911 and a TLV320AIC3104 on the
+  same bus. Heater pulses have not been tested on a shared bus.
+- The SHT41 and SHT45 have the same commands but have not been tested,
+  nor has a part at address 0x45.
 - The Raspberry Pi 4 Model B is the only board it has run on.
 - One sensor per driver process: Sensirion's driver keeps the sensor's
   address in its own state. For a second sensor, run a second driver

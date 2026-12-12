@@ -73,8 +73,8 @@ every device on the bus that listens to it (SHT4x datasheet, section
   regulator from the shared 3.3 V row. If the supply sags, the sensor
   may reset (section 4.9), and so may other devices on the same row.
 
-Running the driver next to other devices' drivers on one bus, with and
-without heater pulses, has not been tested yet.
+The driver has run next to the drivers of an ASM330LHH, a GT911 and a
+TLV320AIC3104 on one bus. Heater pulses have not been tested there yet.
 
 ## What the Pi must run
 
