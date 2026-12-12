@@ -78,8 +78,8 @@ are source only. `make check` runs the host tests, which need no SDP.
 
 [docs/usage.md](docs/usage.md) describes the options, the records, the
 `devctl()` commands, the heater and its guard, `rht-cat`, the simulated
-sensor, the states, running under `plms`, and what clients see when the
-driver restarts. The other documents:
+sensor, the states, running with a security policy and under `plms`, and
+what clients see when the driver restarts. The other documents:
 
 - [docs/hardware-setup.md](docs/hardware-setup.md): wiring, sharing
   I2C1, and what the Pi must run.

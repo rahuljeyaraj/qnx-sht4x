@@ -53,6 +53,13 @@ and the configuration under the ring's lock, so `DCMD_RHT_GET_STATS`,
 `GET_INFO` and `GET_CONFIG` answer from a consistent copy without
 waiting for the sensor.
 
+At start-up the main thread opens the I2C bus and attaches the path, and
+then gives up the privileges that took, before it starts the sensor
+thread. With a security policy in force it gives them up by changing
+type with `secpol_transition_type()`, and otherwise by dropping from root
+to the user given with `-U`. The bus is opened first, so that the second
+type needs no abilities for it.
+
 ## States and recovery
 
 The driver finds the faults below by itself and gets back to measuring

@@ -36,6 +36,9 @@ usage text of the driver and of `rht-cat` into the binaries, so
 `use rht-sht4x` on the target lists the options. `make clean` removes
 `build/`, and `make help` lists the targets.
 
+The driver links with `libslog2` and `libsecpol`, so the target needs
+both shared libraries. The Quick Start Target Image has them.
+
 ## Run the host tests
 
 The sensor code, the option checks and the simulated sensor are plain
